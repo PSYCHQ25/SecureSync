@@ -417,14 +417,79 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB Limit
+
     function formatBytes(bytes) {
         if (!bytes) return '0 KB';
         if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
         return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
     }
 
+    /**
+     * Uploads file with real-time byte progress reporting and graceful error handling.
+     */
+    function uploadFileWithProgress(url, file, initialMessage, processingMessage) {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', url, true);
+
+            setLoading(true, initialMessage);
+
+            xhr.upload.onprogress = (e) => {
+                if (e.lengthComputable && e.total > 0) {
+                    const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+                    const loadedStr = formatBytes(e.loaded);
+                    const totalStr = formatBytes(e.total);
+                    if (pct < 100) {
+                        setLoading(true, `Uploading file: ${pct}% (${loadedStr} / ${totalStr})...`);
+                    } else {
+                        setLoading(true, processingMessage);
+                    }
+                }
+            };
+
+            xhr.onload = () => {
+                if (xhr.status === 401) {
+                    window.location.href = '/login';
+                    return;
+                }
+                let data = null;
+                try {
+                    data = JSON.parse(xhr.responseText);
+                } catch (_) {
+                    if (xhr.status === 413) {
+                        data = { status: 'error', message: 'File exceeds maximum upload size (100 MB). Please choose a file up to 100 MB.' };
+                    } else if (xhr.status === 504) {
+                        data = { status: 'error', message: 'Request timed out on server. Please try with a smaller file or faster connection.' };
+                    } else {
+                        data = { status: 'error', message: `Server error (HTTP ${xhr.status}).` };
+                    }
+                }
+                resolve({ status: xhr.status, data });
+            };
+
+            xhr.onerror = () => {
+                reject(new Error('Network error during file upload. Check connection or file size limit.'));
+            };
+
+            xhr.ontimeout = () => {
+                reject(new Error('File upload timed out. Please retry or check your network speed.'));
+            };
+
+            const formData = new FormData();
+            formData.append('file', file);
+            xhr.send(formData);
+        });
+    }
+
     // Handle Image
     function handleImageFile(file) {
+        if (!file) return;
+        if (file.size > MAX_FILE_SIZE_BYTES) {
+            showScanError(`Image file exceeds maximum permitted size of 100 MB (${formatBytes(file.size)}). Please choose a file up to 100 MB.`, 'validation');
+            if (imageFileInput) imageFileInput.value = '';
+            return;
+        }
         currentSelectedImage = file;
         if (imagePreviewBox && imagePreviewThumb && imagePreviewName && imagePreviewSize) {
             imagePreviewName.textContent = file.name;
@@ -449,24 +514,30 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnScanImage) {
         btnScanImage.addEventListener('click', async () => {
             if (!currentSelectedImage) return;
-            setLoading(true, "Scanning image for Quishing QR, steganography & trailing bytes...");
-            const formData = new FormData();
-            formData.append('file', currentSelectedImage);
+            if (currentSelectedImage.size > MAX_FILE_SIZE_BYTES) {
+                showScanError(`Image file exceeds 100 MB (${formatBytes(currentSelectedImage.size)}).`, 'validation');
+                return;
+            }
 
             try {
-                const res = await fetch('/api/scan/image', { method: 'POST', body: formData });
-                if (res.status === 401) { window.location.href = '/login'; return; }
-                const data = await res.json();
-                if (data.status === 'success') {
+                const res = await uploadFileWithProgress(
+                    '/api/scan/image',
+                    currentSelectedImage,
+                    "Preparing image payload for transmission...",
+                    "Scanning image for Quishing QR, steganography & trailing bytes..."
+                );
+                const data = res.data;
+                if (data && data.status === 'success') {
                     renderResult(data.analysis);
                     if (data.updated_stats) updateStatsUI(data.updated_stats);
                 } else {
-                    showScanError(data.message || 'Image scan failed.', res.status === 429 ? 'quota' : (res.status === 400 ? 'validation' : 'error'));
+                    const errCategory = res.status === 429 ? 'quota' : (res.status === 400 || res.status === 413 ? 'validation' : 'error');
+                    showScanError(data?.message || 'Image scan failed.', errCategory);
                     setLoading(false);
                 }
             } catch (err) {
                 console.error(err);
-                showScanError('Network error during image inspection.', 'error');
+                showScanError(err.message || 'Network error during image inspection.', 'error');
                 setLoading(false);
             }
         });
@@ -474,6 +545,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Handle Audio
     function handleAudioFile(file) {
+        if (!file) return;
+        if (file.size > MAX_FILE_SIZE_BYTES) {
+            showScanError(`Audio file exceeds maximum permitted size of 100 MB (${formatBytes(file.size)}). Please choose a file up to 100 MB.`, 'validation');
+            if (audioFileInput) audioFileInput.value = '';
+            return;
+        }
         currentSelectedAudio = file;
         if (audioPreviewBox && audioPreviewPlayer && audioPreviewName && audioPreviewSize) {
             audioPreviewName.textContent = file.name;
@@ -498,24 +575,30 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnScanAudio) {
         btnScanAudio.addEventListener('click', async () => {
             if (!currentSelectedAudio) return;
-            setLoading(true, "Computing FFT spectral roll-off & synthetic voice signatures...");
-            const formData = new FormData();
-            formData.append('file', currentSelectedAudio);
+            if (currentSelectedAudio.size > MAX_FILE_SIZE_BYTES) {
+                showScanError(`Audio file exceeds 100 MB (${formatBytes(currentSelectedAudio.size)}).`, 'validation');
+                return;
+            }
 
             try {
-                const res = await fetch('/api/scan/audio', { method: 'POST', body: formData });
-                if (res.status === 401) { window.location.href = '/login'; return; }
-                const data = await res.json();
-                if (data.status === 'success') {
+                const res = await uploadFileWithProgress(
+                    '/api/scan/audio',
+                    currentSelectedAudio,
+                    "Streaming audio payload to forensic pipeline...",
+                    "Computing FFT spectral roll-off & synthetic voice signatures..."
+                );
+                const data = res.data;
+                if (data && data.status === 'success') {
                     renderResult(data.analysis);
                     if (data.updated_stats) updateStatsUI(data.updated_stats);
                 } else {
-                    showScanError(data.message || 'Audio scan failed.', res.status === 429 ? 'quota' : (res.status === 400 ? 'validation' : 'error'));
+                    const errCategory = res.status === 429 ? 'quota' : (res.status === 400 || res.status === 413 ? 'validation' : 'error');
+                    showScanError(data?.message || 'Audio scan failed.', errCategory);
                     setLoading(false);
                 }
             } catch (err) {
                 console.error(err);
-                showScanError('Network error during audio forensic scan.', 'error');
+                showScanError(err.message || 'Network error during audio forensic scan.', 'error');
                 setLoading(false);
             }
         });
@@ -523,6 +606,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Handle Video
     function handleVideoFile(file) {
+        if (!file) return;
+        if (file.size > MAX_FILE_SIZE_BYTES) {
+            showScanError(`Video file exceeds maximum permitted size of 100 MB (${formatBytes(file.size)}). Please choose a file up to 100 MB.`, 'validation');
+            if (videoFileInput) videoFileInput.value = '';
+            return;
+        }
         currentSelectedVideo = file;
         if (videoPreviewBox && videoPreviewPlayer && videoPreviewName && videoPreviewSize) {
             videoPreviewName.textContent = file.name;
@@ -547,28 +636,35 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnScanVideo) {
         btnScanVideo.addEventListener('click', async () => {
             if (!currentSelectedVideo) return;
-            setLoading(true, "Parsing ISO BMFF atoms & deepfake encoder signatures...");
-            const formData = new FormData();
-            formData.append('file', currentSelectedVideo);
+            if (currentSelectedVideo.size > MAX_FILE_SIZE_BYTES) {
+                showScanError(`Video file exceeds 100 MB (${formatBytes(currentSelectedVideo.size)}).`, 'validation');
+                return;
+            }
 
             try {
-                const res = await fetch('/api/scan/video', { method: 'POST', body: formData });
-                if (res.status === 401) { window.location.href = '/login'; return; }
-                const data = await res.json();
-                if (data.status === 'success') {
+                const res = await uploadFileWithProgress(
+                    '/api/scan/video',
+                    currentSelectedVideo,
+                    "Streaming video container to forensic engine...",
+                    "Parsing ISO BMFF atoms & deepfake encoder signatures..."
+                );
+                const data = res.data;
+                if (data && data.status === 'success') {
                     renderResult(data.analysis);
                     if (data.updated_stats) updateStatsUI(data.updated_stats);
                 } else {
-                    showScanError(data.message || 'Video scan failed.', res.status === 429 ? 'quota' : (res.status === 400 ? 'validation' : 'error'));
+                    const errCategory = res.status === 429 ? 'quota' : (res.status === 400 || res.status === 413 ? 'validation' : 'error');
+                    showScanError(data?.message || 'Video scan failed.', errCategory);
                     setLoading(false);
                 }
             } catch (err) {
                 console.error(err);
-                showScanError('Network error during video forensic scan.', 'error');
+                showScanError(err.message || 'Network error during video forensic scan.', 'error');
                 setLoading(false);
             }
         });
     }
+
 
     // -------------------------------------------------------------------------
     // 5. Interactive Demo Samples for Media
@@ -1087,28 +1183,36 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function processUploadedFile(file) {
-        setLoading(true, "Ingesting chat transcript & batch scanning entries...");
-        const formData = new FormData();
-        formData.append('file', file);
+        if (!file) return;
+        if (file.size > MAX_FILE_SIZE_BYTES) {
+            showScanError(`Document file exceeds maximum permitted size of 100 MB (${formatBytes(file.size)}). Please choose a file up to 100 MB.`, 'validation');
+            return;
+        }
 
         try {
-            const res = await fetch('/api/scan-file', { method: 'POST', body: formData });
-            if (res.status === 401) { window.location.href = '/login'; return; }
-            const data = await res.json();
-            if (data.status === 'success') {
+            const res = await uploadFileWithProgress(
+                '/api/scan-file',
+                file,
+                "Uploading document transcript...",
+                "Ingesting chat transcript & batch scanning entries..."
+            );
+            const data = res.data;
+            if (data && data.status === 'success') {
                 currentBatchResults = data.results || [];
                 renderBulkResults(data);
                 if (data.updated_stats) updateStatsUI(data.updated_stats);
             } else {
-                showScanError(data.message || 'Failed to parse file.', res.status === 429 ? 'quota' : (res.status === 400 ? 'validation' : 'error'));
+                const errCategory = res.status === 429 ? 'quota' : (res.status === 400 || res.status === 413 ? 'validation' : 'error');
+                showScanError(data?.message || 'Failed to parse file.', errCategory);
             }
         } catch (err) {
             console.error('File scan failed:', err);
-            showScanError('Network error while processing chat transcript.', 'error');
+            showScanError(err.message || 'Network error while processing file.', 'error');
         } finally {
             setLoading(false);
         }
     }
+
 
     function renderBulkResults(data) {
         if (!bulkResultsPanel) return;

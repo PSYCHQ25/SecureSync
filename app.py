@@ -32,7 +32,9 @@ from flask import (
     abort,
     send_file
 )
+import gc
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.utils import secure_filename
 
 from predict import analyze_message, METRICS_PATH
 from multimodal_detector import (
@@ -63,7 +65,16 @@ from database import (
     get_user_privacy_settings,
     update_user_privacy_settings,
     update_user_profile,
-    get_user_plan_usage
+    get_user_plan_usage,
+    # OTP security functions
+    generate_and_store_otp,
+    verify_otp,
+    can_resend_otp,
+    mark_email_verified,
+    get_email_verified,
+    get_user_by_email,
+    OTP_EXPIRY_SECONDS,
+    OTP_RESEND_COOLDOWN,
 )
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
@@ -80,7 +91,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE='Lax',
     SESSION_COOKIE_SECURE=os.environ.get('SECURE_COOKIES', 'False').lower() in ('true', '1') or os.environ.get('RENDER') is not None,
     PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
-    MAX_CONTENT_LENGTH=50 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=105 * 1024 * 1024,  # 105 MB ceiling to safely accommodate 100 MB file payloads + multipart headers
     SEND_FILE_MAX_AGE_DEFAULT=0,
     TEMPLATES_AUTO_RELOAD=True
 )
@@ -93,6 +104,8 @@ init_db()
 # -----------------------------------------------------------------------------
 FAILED_LOGINS = defaultdict(list)
 SCAN_RATE_LIMITS = defaultdict(list)
+# OTP resend rate-limit (in-memory, per user_id)
+OTP_RESEND_TRACKER = defaultdict(list)
 
 def get_client_ip() -> str:
     """Extracts client IP safely honoring proxy headers."""
@@ -148,7 +161,8 @@ def validate_session_user():
             session.clear()
             public_endpoints = {
                 'static', 'login', 'register', 'home', 'health', 'privacy', 'terms',
-                'forgot_password', 'reset_password', 'get_samples', 'get_metrics', None
+                'forgot_password', 'reset_password', 'get_samples', 'get_metrics',
+                'verify_email', 'login_challenge', 'api_otp_resend', None
             }
             if request.endpoint not in public_endpoints:
                 if request.path.startswith('/api/'):
@@ -158,6 +172,52 @@ def validate_session_user():
                     }), 401
                 flash("Your previous session is no longer valid. Please sign in or create an account.", "warning")
                 return redirect(url_for('login'))
+
+
+# ---------------------------------------------------------------------------
+# Suspicious Login / New-Device Detection
+# ---------------------------------------------------------------------------
+def _mask_email(email: str) -> str:
+    """Returns a masked email like a***@g***.com for display."""
+    try:
+        local, domain = email.split('@', 1)
+        parts = domain.split('.', 1)
+        masked_local = local[0] + '***' if len(local) > 1 else '***'
+        masked_domain = parts[0][0] + '***' if len(parts[0]) > 1 else '***'
+        tld = ('.' + parts[1]) if len(parts) > 1 else ''
+        return f"{masked_local}@{masked_domain}{tld}"
+    except Exception:
+        return '***@***.***'
+
+
+def _get_device_fingerprint() -> str:
+    """Creates a lightweight device fingerprint from IP + User-Agent."""
+    ip = get_client_ip()
+    ua = request.headers.get('User-Agent', '')
+    raw = f"{ip}|{ua}"
+    import hashlib
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _is_suspicious_login(user_id: int) -> bool:
+    """
+    Returns True when the login appears to be from a device/location not
+    seen in the current session history. For this implementation we check
+    whether the fingerprint is stored in the session (changes on new devices
+    or browsers). Production upgrade: persist known fingerprints per user.
+    """
+    fp = _get_device_fingerprint()
+    known = session.get('known_fingerprints', [])
+    return fp not in known
+
+
+def _record_known_device():
+    """Records current device fingerprint as trusted in the session."""
+    fp = _get_device_fingerprint()
+    known = session.get('known_fingerprints', [])
+    if fp not in known:
+        known.append(fp)
+    session['known_fingerprints'] = known
 
 
 def login_required(f):
@@ -179,6 +239,12 @@ def login_required(f):
                 return jsonify({"status": "error", "message": "Session expired or user account not found. Please log in again."}), 401
             flash("Your session has expired. Please sign in again.", "warning")
             return redirect(url_for('login'))
+
+        # Block access if OTP challenge is pending (suspicious login detected)
+        if session.get('otp_challenge_pending') and request.endpoint not in (
+            'login_challenge', 'login_challenge_verify', 'api_otp_resend', 'logout'
+        ):
+            return redirect(url_for('login_challenge'))
 
         return f(*args, **kwargs)
     return decorated_function
@@ -319,8 +385,23 @@ def login():
             session['role'] = user.get('role', 'Security Analyst')
             session.permanent = True
 
-            flash(f"Welcome back, {user['username']}! Secure threat console active.", "success")
-            return redirect(url_for('dashboard'))
+            # Suspicious login detection: challenge if device fingerprint is unfamiliar
+            smtp_configured = bool(os.environ.get('SMTP_HOST'))
+            if smtp_configured and _is_suspicious_login(user['id']):
+                # Generate OTP and email it
+                otp_code = generate_and_store_otp(user['id'], 'login_challenge')
+                if otp_code:
+                    send_otp_email(user.get('email', ''), user['username'], otp_code, 'login_challenge')
+                    send_security_notification(user.get('email', ''), user['username'], 'suspicious_login')
+                # Store pending challenge in session; block dashboard access until verified
+                session['otp_challenge_pending'] = True
+                session['otp_challenge_purpose'] = 'login_challenge'
+                return redirect(url_for('login_challenge'))
+            else:
+                # Trusted device or SMTP not configured – grant access directly
+                _record_known_device()
+                flash(f"Welcome back, {user['username']}! Secure threat console active.", "success")
+                return redirect(url_for('dashboard'))
         else:
             record_failed_login(identifier, client_ip)
             flash("Invalid username/email or password. Please try again.", "danger")
@@ -369,6 +450,23 @@ def register():
 
         reg_result = register_user(username, email, password)
         if reg_result['success']:
+            new_user_id = reg_result['user_id']
+            # Send email verification OTP if SMTP is configured
+            smtp_configured = bool(os.environ.get('SMTP_HOST'))
+            if smtp_configured:
+                otp_code = generate_and_store_otp(new_user_id, 'email_verify')
+                if otp_code:
+                    send_otp_email(email, username, otp_code, 'email_verify')
+                    # Pre-fill session for the OTP verification page
+                    session['pending_verify_user_id'] = new_user_id
+                    session['pending_verify_email'] = email
+                    session['pending_verify_username'] = username
+                    flash(
+                        "Account created! Please check your email for a 6-digit verification code.",
+                        "success"
+                    )
+                    return redirect(url_for('verify_email'))
+            # SMTP not configured: skip verification, go straight to login
             flash(reg_result['message'], "success")
             return redirect(url_for('login'))
         else:
@@ -377,11 +475,181 @@ def register():
     return render_template('register.html')
 
 
-@app.route('/logout')
+# -----------------------------------------------------------------------------
+# Email Verification (after registration)
+# -----------------------------------------------------------------------------
+@app.route('/verify-email', methods=['GET', 'POST'])
+def verify_email():
+    """6-digit OTP verification screen shown after registration."""
+    # Already fully logged in – skip
+    if session.get('user_id') and not session.get('pending_verify_user_id'):
+        return redirect(url_for('dashboard'))
+
+    user_id = session.get('pending_verify_user_id')
+    email = session.get('pending_verify_email', '')
+    username = session.get('pending_verify_username', 'User')
+
+    if not user_id:
+        flash("Session expired. Please register again.", "warning")
+        return redirect(url_for('register'))
+
+    # Allow, can_resend_otp cooldown check
+    can_resend, seconds_remaining = can_resend_otp(user_id, 'email_verify')
+    masked = _mask_email(email)
+
+    if request.method == 'POST':
+        action = request.form.get('action', 'verify')
+        if action == 'resend':
+            if can_resend:
+                otp_code = generate_and_store_otp(user_id, 'email_verify')
+                if otp_code:
+                    send_otp_email(email, username, otp_code, 'email_verify')
+                    flash("A new verification code has been sent to your email.", "info")
+                else:
+                    flash("Failed to generate code. Please try again.", "danger")
+            else:
+                flash(f"Please wait {seconds_remaining}s before requesting a new code.", "warning")
+            return redirect(url_for('verify_email'))
+
+        # Verification
+        raw_otp = ''.join([
+            request.form.get(f'otp_{i}', '') for i in range(1, 7)
+        ]).strip()
+        if not raw_otp:
+            raw_otp = request.form.get('otp_full', '').strip()
+
+        result = verify_otp(user_id, 'email_verify', raw_otp)
+        if result['success']:
+            mark_email_verified(user_id)
+            # Clear pending state, log user in
+            user = get_user_by_id(user_id)
+            session.pop('pending_verify_user_id', None)
+            session.pop('pending_verify_email', None)
+            session.pop('pending_verify_username', None)
+            session['user_id'] = user_id
+            session['username'] = user['username']
+            session['email'] = email
+            session['full_name'] = user.get('full_name') or user['username']
+            session['role'] = user.get('role', 'Security Analyst')
+            session.permanent = True
+            _record_known_device()
+            flash("✅ Email verified! Welcome to SecureSync.", "success")
+            return redirect(url_for('dashboard'))
+        else:
+            flash(result['message'], "danger")
+
+    can_resend, seconds_remaining = can_resend_otp(user_id, 'email_verify')
+    return render_template(
+        'verify_email.html',
+        masked_email=masked,
+        can_resend=can_resend,
+        resend_cooldown=seconds_remaining,
+        expiry_seconds=OTP_EXPIRY_SECONDS,
+        purpose='email_verify'
+    )
+
+
+# -----------------------------------------------------------------------------
+# Suspicious Login OTP Challenge
+# -----------------------------------------------------------------------------
+@app.route('/login-challenge', methods=['GET', 'POST'])
+def login_challenge():
+    """OTP challenge screen shown when a suspicious/new-device login is detected."""
+    user_id = session.get('user_id')
+    if not user_id:
+        return redirect(url_for('login'))
+    if not session.get('otp_challenge_pending'):
+        return redirect(url_for('dashboard'))
+
+    user = get_user_by_id(user_id)
+    if not user:
+        session.clear()
+        return redirect(url_for('login'))
+
+    email = user.get('email', '')
+    username = user.get('username', 'User')
+    masked = _mask_email(email)
+    can_resend, seconds_remaining = can_resend_otp(user_id, 'login_challenge')
+
+    if request.method == 'POST':
+        action = request.form.get('action', 'verify')
+        if action == 'resend':
+            if can_resend:
+                otp_code = generate_and_store_otp(user_id, 'login_challenge')
+                if otp_code:
+                    send_otp_email(email, username, otp_code, 'login_challenge')
+                    flash("A new security code has been sent to your email.", "info")
+                else:
+                    flash("Could not send code. Please try again shortly.", "danger")
+            else:
+                flash(f"Please wait {seconds_remaining}s before requesting a new code.", "warning")
+            return redirect(url_for('login_challenge'))
+
+        raw_otp = ''.join([
+            request.form.get(f'otp_{i}', '') for i in range(1, 7)
+        ]).strip()
+        if not raw_otp:
+            raw_otp = request.form.get('otp_full', '').strip()
+
+        result = verify_otp(user_id, 'login_challenge', raw_otp)
+        if result['success']:
+            session.pop('otp_challenge_pending', None)
+            session.pop('otp_challenge_purpose', None)
+            _record_known_device()
+            send_security_notification(email, username, 'login_verified')
+            flash(f"✅ Identity verified! Welcome back, {username}.", "success")
+            return redirect(url_for('dashboard'))
+        else:
+            flash(result['message'], "danger")
+
+    can_resend, seconds_remaining = can_resend_otp(user_id, 'login_challenge')
+    return render_template(
+        'verify_email.html',
+        masked_email=masked,
+        can_resend=can_resend,
+        resend_cooldown=seconds_remaining,
+        expiry_seconds=OTP_EXPIRY_SECONDS,
+        purpose='login_challenge'
+    )
+
+
+# OTP resend API (AJAX)
+@app.route('/api/otp/resend', methods=['POST'])
+def api_otp_resend():
+    """Resend OTP via AJAX. Works for both email_verify and login_challenge flows."""
+    user_id = session.get('user_id') or session.get('pending_verify_user_id')
+    if not user_id:
+        return jsonify({'status': 'error', 'message': 'Session expired.'}), 401
+
+    purpose = request.json.get('purpose', 'email_verify') if request.is_json else request.form.get('purpose', 'email_verify')
+    if purpose not in ('email_verify', 'login_challenge', 'password_reset_otp'):
+        return jsonify({'status': 'error', 'message': 'Invalid purpose.'}), 400
+
+    can_resend, secs = can_resend_otp(user_id, purpose)
+    if not can_resend:
+        return jsonify({'status': 'cooldown', 'seconds_remaining': secs,
+                        'message': f'Please wait {secs}s before resending.'}), 429
+
+    user = get_user_by_id(user_id)
+    if not user:
+        return jsonify({'status': 'error', 'message': 'User not found.'}), 404
+
+    otp_code = generate_and_store_otp(user_id, purpose)
+    if otp_code:
+        send_otp_email(user['email'], user['username'], otp_code, purpose)
+        return jsonify({'status': 'success', 'message': 'New code sent.', 'cooldown': OTP_RESEND_COOLDOWN})
+    return jsonify({'status': 'error', 'message': 'Failed to generate code.'}), 500
+
+
+@app.route('/logout', methods=['GET', 'POST'])
 def logout():
-    """Terminates session securely."""
+    """Terminates session securely (supports both GET and POST for CSRF-safe logout)."""
+    username = session.get('username', '')
     session.clear()
-    flash("You have been signed out of the SecureSync console.", "info")
+    if username:
+        flash(f"{username} has been signed out securely.", "info")
+    else:
+        flash("You have been signed out of the SecureSync console.", "info")
     return redirect(url_for('login'))
 
 
@@ -516,6 +784,10 @@ def change_password():
     new_password = request.form.get('new_password', '')
     res = change_user_password(session['user_id'], current_password, new_password)
     if res['success']:
+        # Send security notification email for password change
+        user = get_user_by_id(session['user_id'])
+        if user and os.environ.get('SMTP_HOST'):
+            send_security_notification(user['email'], user['username'], 'password_changed')
         flash(res['message'], 'success')
     else:
         flash(res['message'], 'danger')
@@ -535,16 +807,14 @@ def delete_account():
 # -----------------------------------------------------------------------------
 # Password Recovery & Email Dispatch
 # -----------------------------------------------------------------------------
-def send_password_reset_email(recipient_email: str, username: str, reset_url: str) -> bool:
+def _send_email(recipient_email: str, subject: str, text_body: str, html_body: str) -> bool:
     """
-    Dispatches a cryptographically secure, single-use password recovery link
-    via SMTP using secure environment variables on Render, Railway, or VPS.
-    Supports STARTTLS (port 587) and SSL (port 465) with HTML & plaintext fallback.
+    Low-level SMTP email dispatcher. Supports STARTTLS (port 587) and SSL (port 465).
+    Returns True on success, False if SMTP is not configured or an error occurs.
     """
     smtp_host = os.environ.get('SMTP_HOST')
     if not smtp_host:
         return False
-
     try:
         import smtplib
         from email.mime.text import MIMEText
@@ -558,61 +828,9 @@ def send_password_reset_email(recipient_email: str, username: str, reset_url: st
         use_tls = os.environ.get('SMTP_USE_TLS', 'true').lower() in ('true', '1') and not use_ssl and smtp_port != 25
 
         msg = MIMEMultipart('alternative')
-        msg['Subject'] = 'SecureSync – Password Recovery Request'
+        msg['Subject'] = subject
         msg['From'] = mail_from
         msg['To'] = recipient_email
-
-        # Plaintext Fallback
-        text_body = (
-            f"Hello {username},\n\n"
-            "A password reset request was initiated for your SecureSync account.\n"
-            f"Click the link below within 60 minutes to choose a new password:\n\n"
-            f"{reset_url}\n\n"
-            "If you did not request this, please disregard this email. Your credentials remain safe.\n\n"
-            "– SecureSync Cyber Defense Team\n"
-        )
-
-        # Cyber-themed HTML Version
-        safe_name = html.escape(username)
-        html_body = f"""<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #06090e; color: #e2e8f0; margin: 0; padding: 24px; }}
-  .card {{ background: #0c121e; border: 1px solid #1e293b; border-radius: 12px; max-width: 540px; margin: 0 auto; padding: 32px; }}
-  .header {{ border-bottom: 1px solid #1e293b; padding-bottom: 18px; margin-bottom: 22px; }}
-  .brand {{ color: #00f0ff; font-size: 20px; font-weight: 700; letter-spacing: 0.5px; }}
-  .sub {{ color: #94a3b8; font-size: 13px; margin-top: 4px; }}
-  .content {{ color: #cbd5e1; font-size: 14px; line-height: 1.6; margin-bottom: 28px; }}
-  .btn {{ display: inline-block; background: #00f0ff; color: #06090e; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 28px; border-radius: 6px; }}
-  .footer {{ margin-top: 28px; padding-top: 18px; border-top: 1px solid #1e293b; color: #64748b; font-size: 12px; line-height: 1.5; }}
-  .url-box {{ background: #080d16; border: 1px solid #1e293b; padding: 10px; border-radius: 4px; word-break: break-all; font-family: monospace; font-size: 12px; color: #00f0ff; margin-top: 12px; }}
-</style>
-</head>
-<body>
-  <div class="card">
-    <div class="header">
-      <div class="brand">🛡️ SecureSync</div>
-      <div class="sub">Zero-Trust Threat Defense Platform</div>
-    </div>
-    <div class="content">
-      <p>Hello <strong>{safe_name}</strong>,</p>
-      <p>A request was received to reset the password for your SecureSync cybersecurity portal account.</p>
-      <p style="margin: 24px 0;">
-        <a href="{reset_url}" class="btn">Reset Password &rarr;</a>
-      </p>
-      <p style="font-size: 13px; color: #94a3b8;">This recovery link expires in <strong>60 minutes</strong> and can only be used once.</p>
-      <div class="url-box">{reset_url}</div>
-    </div>
-    <div class="footer">
-      If you did not submit this request, no action is required. Your account remains secured.<br>
-      Automated Security Notification • SecureSync Threat Operations
-    </div>
-  </div>
-</body>
-</html>"""
-
         msg.attach(MIMEText(text_body, 'plain'))
         msg.attach(MIMEText(html_body, 'html'))
 
@@ -631,11 +849,148 @@ def send_password_reset_email(recipient_email: str, username: str, reset_url: st
 
         server.sendmail(mail_from, [recipient_email], msg.as_string())
         server.quit()
-        app.logger.info(f"Password reset email dispatched successfully to {recipient_email}")
+        app.logger.info(f"Email sent to {recipient_email} – subject: {subject}")
         return True
     except Exception as ex:
-        app.logger.error(f"Error dispatching password reset email to {recipient_email}: {ex}")
+        app.logger.error(f"Email send error to {recipient_email}: {ex}")
         return False
+
+
+
+def send_password_reset_email(recipient_email: str, username: str, reset_url: str) -> bool:
+    """Wrapper that builds the password-reset HTML/text and calls _send_email."""
+    safe_name = html.escape(username)
+    text_body = (
+        f"Hello {username},\n\n"
+        "A password reset request was initiated for your SecureSync account.\n"
+        f"Click the link below within 60 minutes to choose a new password:\n\n"
+        f"{reset_url}\n\n"
+        "If you did not request this, please disregard this email. Your credentials remain safe.\n\n"
+        "– SecureSync Cyber Defense Team\n"
+    )
+    html_body = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#06090e; color:#e2e8f0; margin:0; padding:24px; }}
+  .card {{ background:#0c121e; border:1px solid #1e293b; border-radius:12px; max-width:540px; margin:0 auto; padding:32px; }}
+  .brand {{ color:#3b82f6; font-size:20px; font-weight:700; }}
+  .sub {{ color:#94a3b8; font-size:13px; margin-top:4px; }}
+  .content {{ color:#cbd5e1; font-size:14px; line-height:1.6; margin:22px 0; }}
+  .btn {{ display:inline-block; background:#3b82f6; color:#fff; font-weight:700; font-size:14px; text-decoration:none; padding:12px 28px; border-radius:6px; }}
+  .footer {{ margin-top:28px; padding-top:18px; border-top:1px solid #1e293b; color:#64748b; font-size:12px; }}
+  .url-box {{ background:#080d16; border:1px solid #1e293b; padding:10px; border-radius:4px; word-break:break-all; font-family:monospace; font-size:12px; color:#3b82f6; margin-top:12px; }}
+</style></head>
+<body><div class="card">
+  <div class="brand">🛡️ SecureSync</div>
+  <div class="sub">Zero-Trust Threat Defense Platform</div>
+  <div class="content">
+    <p>Hello <strong>{safe_name}</strong>,</p>
+    <p>A request was received to reset the password for your SecureSync account.</p>
+    <p style="margin:24px 0;"><a href="{reset_url}" class="btn">Reset Password &rarr;</a></p>
+    <p style="font-size:13px;color:#94a3b8;">This recovery link expires in <strong>60 minutes</strong> and can only be used once.</p>
+    <div class="url-box">{reset_url}</div>
+  </div>
+  <div class="footer">If you did not submit this request, no action is required. Your account remains secured.<br>Automated Security Notification &bull; SecureSync Threat Operations</div>
+</div></body></html>"""
+    return _send_email(recipient_email, 'SecureSync – Password Recovery Request', text_body, html_body)
+
+
+def send_otp_email(recipient_email: str, username: str, otp_code: str, purpose: str) -> bool:
+    """Sends a 6-digit OTP code email for registration verification or suspicious login."""
+    safe_name = html.escape(username)
+    purpose_map = {
+        'email_verify': ('Email Verification', 'verify your email address and activate your account'),
+        'login_challenge': ('Security Check', 'confirm your identity due to an unusual login attempt'),
+        'password_reset_otp': ('Password Reset Verification', 'reset your account password'),
+    }
+    title, reason = purpose_map.get(purpose, ('Security Code', 'complete your request'))
+    expiry_min = OTP_EXPIRY_SECONDS // 60
+
+    text_body = (
+        f"Hello {username},\n\n"
+        f"Your SecureSync {title} code is:\n\n"
+        f"  {otp_code}\n\n"
+        f"This code expires in {expiry_min} minutes and can only be used once.\n"
+        "Do NOT share this code with anyone. SecureSync will never ask for it.\n\n"
+        "If you did not request this code, please ignore this email.\n"
+        "– SecureSync Security Team\n"
+    )
+    html_body = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#06090e; color:#e2e8f0; margin:0; padding:24px; }}
+  .card {{ background:#0c121e; border:1px solid #1e293b; border-radius:12px; max-width:520px; margin:0 auto; padding:32px; }}
+  .brand {{ color:#3b82f6; font-size:20px; font-weight:700; letter-spacing:0.5px; }}
+  .sub {{ color:#94a3b8; font-size:13px; margin-top:4px; }}
+  .content {{ color:#cbd5e1; font-size:14px; line-height:1.6; margin:22px 0; }}
+  .otp-box {{ background:#0d1525; border:2px solid #3b82f6; border-radius:10px; padding:20px; text-align:center; margin:24px 0; }}
+  .otp-code {{ font-family: 'Courier New', monospace; font-size:36px; font-weight:700; letter-spacing:10px; color:#3b82f6; }}
+  .otp-note {{ color:#94a3b8; font-size:12px; margin-top:10px; }}
+  .warning {{ background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); border-radius:6px; padding:12px; color:#f87171; font-size:12px; margin-top:16px; }}
+  .footer {{ margin-top:24px; padding-top:16px; border-top:1px solid #1e293b; color:#64748b; font-size:11px; }}
+</style></head>
+<body><div class="card">
+  <div class="brand">🛡️ SecureSync</div>
+  <div class="sub">Zero-Trust Threat Defense Platform</div>
+  <div class="content">
+    <p>Hello <strong>{safe_name}</strong>,</p>
+    <p>Use the code below to {reason}:</p>
+    <div class="otp-box">
+      <div class="otp-code">{otp_code}</div>
+      <div class="otp-note">Expires in {expiry_min} minutes &bull; Single use only</div>
+    </div>
+    <div class="warning">⚠️ Never share this code with anyone. SecureSync will never ask for it over phone or chat.</div>
+  </div>
+  <div class="footer">If you did not initiate this request, you can safely ignore this email.<br>Automated Security Notification &bull; SecureSync Threat Operations</div>
+</div></body></html>"""
+    return _send_email(recipient_email, f'SecureSync – {title} Code: {otp_code}', text_body, html_body)
+
+
+def send_security_notification(recipient_email: str, username: str, event: str) -> bool:
+    """Sends a security alert email for events like password changes or suspicious logins."""
+    safe_name = html.escape(username)
+    now_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+    ip = get_client_ip()
+    ua = request.headers.get('User-Agent', 'Unknown')[:80]
+
+    event_map = {
+        'password_changed': ('Password Changed', '⚠️ Your account password was changed.'),
+        'suspicious_login': ('Suspicious Login Attempt', '🔒 A login from an unrecognized device was challenged.'),
+        'login_verified': ('New Device Verified', '✅ Your identity was verified from a new device.'),
+    }
+    title, headline = event_map.get(event, ('Security Event', 'An account event occurred.'))
+
+    text_body = (
+        f"Hello {username},\n\n{headline}\n\n"
+        f"Time: {now_str}\nIP: {ip}\nDevice: {ua}\n\n"
+        "If this was not you, change your password immediately and contact support.\n"
+        "– SecureSync Security Team\n"
+    )
+    html_body = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#06090e; color:#e2e8f0; margin:0; padding:24px; }}
+  .card {{ background:#0c121e; border:1px solid #1e293b; border-radius:12px; max-width:520px; margin:0 auto; padding:32px; }}
+  .brand {{ color:#3b82f6; font-size:20px; font-weight:700; }}
+  .sub {{ color:#94a3b8; font-size:13px; margin-top:4px; }}
+  .content {{ color:#cbd5e1; font-size:14px; line-height:1.6; margin:22px 0; }}
+  .headline {{ font-size:16px; font-weight:600; color:#f1f3f7; margin-bottom:14px; }}
+  .detail {{ background:#080d16; border:1px solid #1e293b; border-radius:6px; padding:14px; font-family:monospace; font-size:12px; color:#94a3b8; }}
+  .action-warning {{ background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); border-radius:6px; padding:12px; color:#f87171; font-size:12px; margin-top:16px; }}
+  .footer {{ margin-top:24px; padding-top:16px; border-top:1px solid #1e293b; color:#64748b; font-size:11px; }}
+</style></head>
+<body><div class="card">
+  <div class="brand">🛡️ SecureSync</div>
+  <div class="sub">Security Notification</div>
+  <div class="content">
+    <p>Hello <strong>{safe_name}</strong>,</p>
+    <div class="headline">{headline}</div>
+    <div class="detail">Time: {now_str}<br>IP Address: {ip}<br>Device: {html.escape(ua)}</div>
+    <div class="action-warning">If this was not you, <strong>change your password immediately</strong> and contact support.</div>
+  </div>
+  <div class="footer">Automated Security Alert &bull; SecureSync Threat Operations</div>
+</div></body></html>"""
+    return _send_email(recipient_email, f'SecureSync – Security Alert: {title}', text_body, html_body)
 
 
 @app.route('/forgot-password', methods=['GET', 'POST'])
@@ -818,16 +1173,21 @@ def scan_image():
         return jsonify({"status": "error", "message": "No image file provided in upload."}), 400
 
     file = request.files['file']
-    filename = file.filename or 'upload.jpg'
+    raw_filename = file.filename or 'upload.jpg'
+    filename = secure_filename(os.path.basename(raw_filename)) or 'upload.jpg'
     raw_bytes = file.read()
 
     is_valid, err_msg = validate_image_file(raw_bytes, filename)
     if not is_valid:
+        del raw_bytes
+        gc.collect()
         return jsonify({"status": "error", "message": err_msg}), 400
 
     try:
         detector = get_image_detector()
         result = detector.analyze(raw_bytes, filename=filename)
+        del raw_bytes
+        gc.collect()
 
         # Update in-memory session statistics
         stats["total_scanned"] += 1
@@ -898,16 +1258,21 @@ def scan_audio():
         return jsonify({"status": "error", "message": "No audio file provided in upload."}), 400
 
     file = request.files['file']
-    filename = file.filename or 'recording.wav'
+    raw_filename = file.filename or 'recording.wav'
+    filename = secure_filename(os.path.basename(raw_filename)) or 'recording.wav'
     raw_bytes = file.read()
 
     is_valid, err_msg = validate_audio_file(raw_bytes, filename)
     if not is_valid:
+        del raw_bytes
+        gc.collect()
         return jsonify({"status": "error", "message": err_msg}), 400
 
     try:
         detector = get_audio_detector()
         result = detector.analyze(raw_bytes, filename=filename)
+        del raw_bytes
+        gc.collect()
 
         stats["total_scanned"] += 1
         if result["is_threat"]:
@@ -977,16 +1342,21 @@ def scan_video():
         return jsonify({"status": "error", "message": "No video file provided in upload."}), 400
 
     file = request.files['file']
-    filename = file.filename or 'video.mp4'
+    raw_filename = file.filename or 'video.mp4'
+    filename = secure_filename(os.path.basename(raw_filename)) or 'video.mp4'
     raw_bytes = file.read()
 
     is_valid, err_msg = validate_video_file(raw_bytes, filename)
     if not is_valid:
+        del raw_bytes
+        gc.collect()
         return jsonify({"status": "error", "message": err_msg}), 400
 
     try:
         detector = get_video_detector()
         result = detector.analyze(raw_bytes, filename=filename)
+        del raw_bytes
+        gc.collect()
 
         stats["total_scanned"] += 1
         if result["is_threat"]:
@@ -1168,7 +1538,8 @@ def scan_file():
         return jsonify({"status": "error", "message": "No file uploaded"}), 400
 
     file = request.files['file']
-    filename = file.filename or ''
+    raw_filename = file.filename or ''
+    filename = secure_filename(os.path.basename(raw_filename)) or ''
 
     if not filename:
         return jsonify({"status": "error", "message": "Empty filename provided."}), 400
@@ -1182,8 +1553,11 @@ def scan_file():
         if not raw_bytes:
             return jsonify({"status": "error", "message": "Uploaded file is empty (0 bytes)."}), 400
 
-        if len(raw_bytes) > 15 * 1024 * 1024:
-            return jsonify({"status": "error", "message": "File exceeds maximum size limit (15 MB)."}), 400
+        file_size_bytes = len(raw_bytes)
+        if file_size_bytes > 100 * 1024 * 1024:
+            del raw_bytes
+            gc.collect()
+            return jsonify({"status": "error", "message": "File exceeds maximum size limit (100 MB)."}), 400
 
         # ---------------------------------------------------------------------
         # 1. PDF Document Upload & Text Extraction Pipeline
@@ -1219,15 +1593,24 @@ def scan_file():
                 pdf_reader = pypdf.PdfReader(io.BytesIO(raw_bytes))
                 num_pages = len(pdf_reader.pages)
                 extracted_pages = []
-                for i, p in enumerate(pdf_reader.pages):
-                    pt = p.extract_text() or ''
-                    if pt.strip():
-                        extracted_pages.append(pt.strip())
+                # To prevent excessive processing time on 100 MB documents with thousands of pages
+                max_pages_to_extract = min(num_pages, 50)
+                for i in range(max_pages_to_extract):
+                    try:
+                        p = pdf_reader.pages[i]
+                        pt = p.extract_text() or ''
+                        if pt.strip():
+                            extracted_pages.append(pt.strip())
+                    except Exception:
+                        continue
                 full_text = "\n\n".join(extracted_pages).strip()
             except Exception as e:
                 app.logger.warning(f"Error reading PDF pages with pypdf: {e}")
                 full_text = ""
                 num_pages = 0
+
+            del raw_bytes
+            gc.collect()
 
             if not full_text:
                 full_text = f"[Document: {filename} - Document scanned or encrypted without plain text stream]"
@@ -1244,7 +1627,7 @@ def scan_file():
                 "modality": "document",
                 "document_format": "PDF",
                 "filename": filename,
-                "file_size_bytes": len(raw_bytes),
+                "file_size_bytes": file_size_bytes,
                 "page_count": num_pages,
                 "entropy": entropy,
                 "file_security_checks": file_security_notes,
@@ -1591,6 +1974,17 @@ def forbidden(e):
 @app.errorhandler(429)
 def rate_limit_exceeded(e):
     return render_template('errors/429.html'), 429
+
+@app.errorhandler(413)
+def request_entity_too_large(e):
+    if request.path.startswith('/api/'):
+        return jsonify({
+            "status": "error",
+            "message": "File exceeds maximum permitted upload size of 100 MB. Please choose a file up to 100 MB.",
+            "max_size_mb": 100
+        }), 413
+    return render_template('errors/429.html'), 413
+
 
 @app.errorhandler(500)
 def internal_server_error(e):

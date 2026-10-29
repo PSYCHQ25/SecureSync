@@ -111,6 +111,7 @@ def init_db():
       - users
       - scans
       - password_resets
+      - email_otps (6-digit OTP codes for email verification & suspicious login)
     Data is permanently persisted and NEVER wiped on startup.
     Idempotent and safe to run on deployment without destroying data.
     """
@@ -159,6 +160,20 @@ def init_db():
                 );
             ''')
 
+            # email_otps table for 6-digit OTP verification (registration + suspicious login)
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS email_otps (
+                    id SERIAL PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    purpose VARCHAR(30) NOT NULL,
+                    otp_hash VARCHAR(64) NOT NULL,
+                    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                    attempts INTEGER DEFAULT 0,
+                    used INTEGER DEFAULT 0,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                );
+            ''')
+
             # Performance & Data Integrity Indexes
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_scans_user_id ON scans(user_id);')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_scans_created_at ON scans(created_at);')
@@ -166,12 +181,14 @@ def init_db():
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_password_resets_token_hash ON password_resets(token_hash);')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_password_resets_user_id ON password_resets(user_id);')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_email_otps_user_id ON email_otps(user_id);')
 
             # Safe column additions if needed (non-destructive migrations)
             cursor.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(150);')
             cursor.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(50) DEFAULT \'Security Analyst\';')
             cursor.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS plan VARCHAR(20) DEFAULT \'free\';')
             cursor.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_settings TEXT DEFAULT \'{"auto_quarantine_links": true, "sanitize_metadata": true, "retention_days": 90}\';')
+            cursor.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER DEFAULT 0;')
             cursor.execute('ALTER TABLE scans ADD COLUMN IF NOT EXISTS modality VARCHAR(20) DEFAULT \'text\';')
             cursor.execute('ALTER TABLE scans ADD COLUMN IF NOT EXISTS file_name VARCHAR(255) DEFAULT \'\';')
             cursor.execute('ALTER TABLE scans ADD COLUMN IF NOT EXISTS file_hash VARCHAR(64) DEFAULT \'\';')
@@ -228,6 +245,21 @@ def init_db():
                 );
             ''')
 
+            # email_otps table for 6-digit OTP verification (registration + suspicious login)
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS email_otps (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    purpose TEXT NOT NULL,
+                    otp_hash TEXT NOT NULL,
+                    expires_at TIMESTAMP NOT NULL,
+                    attempts INTEGER DEFAULT 0,
+                    used INTEGER DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                );
+            ''')
+
             # Non-destructive SQLite column additions for existing databases
             cursor.execute("PRAGMA table_info(scans)")
             scan_cols = [row[1] for row in cursor.fetchall()]
@@ -246,6 +278,8 @@ def init_db():
                 cursor.execute("ALTER TABLE users ADD COLUMN plan TEXT DEFAULT 'free';")
             if 'privacy_settings' not in user_cols:
                 cursor.execute("ALTER TABLE users ADD COLUMN privacy_settings TEXT DEFAULT '{\"auto_quarantine_links\": true, \"sanitize_metadata\": true, \"retention_days\": 90}';")
+            if 'email_verified' not in user_cols:
+                cursor.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0;")
 
             # SQLite Performance & Data Integrity Indexes
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_scans_user_id ON scans(user_id);')
@@ -255,6 +289,7 @@ def init_db():
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_password_resets_token_hash ON password_resets(token_hash);')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_password_resets_user_id ON password_resets(user_id);')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_email_otps_user_id ON email_otps(user_id);')
 
             # Clean up obsolete legacy tables if present
             cursor.execute('DROP TABLE IF EXISTS scan_history;')
@@ -271,6 +306,187 @@ def validate_email(email: str) -> bool:
 # -----------------------------------------------------------------------------
 # User Authentication & Management
 # -----------------------------------------------------------------------------
+# =============================================================================
+# Email OTP Functions — 6-digit codes for registration & suspicious login
+# =============================================================================
+
+OTP_EXPIRY_SECONDS = 300       # 5-minute expiry
+OTP_MAX_ATTEMPTS = 5           # Max wrong attempts before invalidation
+OTP_RESEND_COOLDOWN = 60       # 60-second cooldown between resends
+
+
+def _hash_otp(raw_otp: str) -> str:
+    """SHA-256 hash of the raw OTP string for safe database storage."""
+    return hashlib.sha256(raw_otp.encode('utf-8')).hexdigest()
+
+
+def generate_and_store_otp(user_id: int, purpose: str) -> Optional[str]:
+    """
+    Generates a cryptographically secure 6-digit OTP, invalidates any
+    previous OTPs for this user+purpose, and stores its hash with a
+    5-minute TTL. Returns the raw OTP string or None on error.
+    purpose: 'email_verify' | 'login_challenge' | 'password_reset_otp'
+    """
+    if not user_id:
+        return None
+    raw_otp = f"{secrets.randbelow(1000000):06d}"
+    otp_hash = _hash_otp(raw_otp)
+    expires_at = datetime.now(timezone.utc) + timedelta(seconds=OTP_EXPIRY_SECONDS)
+    p = placeholder()
+
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        # Invalidate all prior unused OTPs for this user+purpose
+        cursor.execute(
+            f"UPDATE email_otps SET used = 1 WHERE user_id = {p} AND purpose = {p} AND used = 0",
+            (user_id, purpose)
+        )
+        # Insert fresh OTP
+        cursor.execute(
+            f"INSERT INTO email_otps (user_id, purpose, otp_hash, expires_at, attempts, used) "
+            f"VALUES ({p}, {p}, {p}, {p}, 0, 0)",
+            (user_id, purpose, otp_hash,
+             expires_at if is_postgres() else expires_at.isoformat())
+        )
+    return raw_otp
+
+
+def verify_otp(user_id: int, purpose: str, raw_otp: str) -> Dict[str, Any]:
+    """
+    Validates the OTP against the stored hash. Enforces:
+      - Expiry (5 min)
+      - Single-use
+      - Attempt limit (5 tries max)
+    Returns {success, message}.
+    """
+    if not raw_otp or not raw_otp.strip():
+        return {"success": False, "message": "Please enter the verification code."}
+
+    raw_otp = raw_otp.strip().replace(' ', '')
+    if not raw_otp.isdigit() or len(raw_otp) != 6:
+        return {"success": False, "message": "Verification code must be exactly 6 digits."}
+
+    p = placeholder()
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        # Fetch the most recent active OTP for this user+purpose
+        cursor.execute(
+            f"SELECT id, otp_hash, expires_at, attempts, used "
+            f"FROM email_otps "
+            f"WHERE user_id = {p} AND purpose = {p} AND used = 0 "
+            f"ORDER BY created_at DESC LIMIT 1",
+            (user_id, purpose)
+        )
+        record = cursor.fetchone()
+
+        if not record:
+            return {"success": False, "message": "No active verification code found. Please request a new one."}
+
+        rec = dict(record)
+        attempts = int(rec['attempts'])
+        if attempts >= OTP_MAX_ATTEMPTS:
+            # Invalidate exhausted OTP
+            cursor.execute(f"UPDATE email_otps SET used = 1 WHERE id = {p}", (rec['id'],))
+            return {"success": False, "message": "Too many incorrect attempts. Please request a new verification code."}
+
+        # Check expiry
+        now = datetime.now(timezone.utc)
+        expires_at = rec['expires_at']
+        if isinstance(expires_at, str):
+            try:
+                expires_at = datetime.fromisoformat(expires_at.replace('Z', '+00:00'))
+            except Exception:
+                pass
+        if hasattr(expires_at, 'tzinfo') and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+        if now > expires_at:
+            cursor.execute(f"UPDATE email_otps SET used = 1 WHERE id = {p}", (rec['id'],))
+            return {"success": False, "message": "Verification code has expired. Please request a new one."}
+
+        # Verify hash
+        expected_hash = _hash_otp(raw_otp)
+        if not secrets.compare_digest(expected_hash, rec['otp_hash']):
+            # Increment attempt counter
+            cursor.execute(
+                f"UPDATE email_otps SET attempts = attempts + 1 WHERE id = {p}",
+                (rec['id'],)
+            )
+            remaining = OTP_MAX_ATTEMPTS - (attempts + 1)
+            if remaining <= 0:
+                cursor.execute(f"UPDATE email_otps SET used = 1 WHERE id = {p}", (rec['id'],))
+                return {"success": False, "message": "Too many incorrect attempts. Please request a new verification code."}
+            return {"success": False, "message": f"Incorrect code. {remaining} attempt{'s' if remaining != 1 else ''} remaining."}
+
+        # OTP is valid — mark as used
+        cursor.execute(f"UPDATE email_otps SET used = 1 WHERE id = {p}", (rec['id'],))
+        return {"success": True, "message": "Verification successful."}
+
+
+def can_resend_otp(user_id: int, purpose: str) -> Tuple[bool, int]:
+    """
+    Checks whether a resend is allowed based on the 60-second cooldown.
+    Returns (allowed: bool, seconds_remaining: int).
+    """
+    p = placeholder()
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            f"SELECT created_at FROM email_otps "
+            f"WHERE user_id = {p} AND purpose = {p} "
+            f"ORDER BY created_at DESC LIMIT 1",
+            (user_id, purpose)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return True, 0
+
+        created_at = dict(row)['created_at']
+        if isinstance(created_at, str):
+            try:
+                created_at = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+            except Exception:
+                return True, 0
+        if hasattr(created_at, 'tzinfo') and created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+
+        elapsed = (datetime.now(timezone.utc) - created_at).total_seconds()
+        if elapsed < OTP_RESEND_COOLDOWN:
+            return False, int(OTP_RESEND_COOLDOWN - elapsed)
+        return True, 0
+
+
+def mark_email_verified(user_id: int) -> None:
+    """Marks user's email as verified in the users table."""
+    p = placeholder()
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            f"UPDATE users SET email_verified = 1 WHERE id = {p}",
+            (user_id,)
+        )
+
+
+def get_email_verified(user_id: int) -> bool:
+    """Returns True if user's email address has been verified."""
+    p = placeholder()
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            f"SELECT email_verified FROM users WHERE id = {p}",
+            (user_id,)
+        )
+        row = cursor.fetchone()
+        if row:
+            return bool(dict(row).get('email_verified', 0))
+        return False
+
+
+# =============================================================================
+# End of OTP Functions
+# =============================================================================
+
+
 def register_user(username: str, email: str, password: str, full_name: Optional[str] = None, role: str = 'Security Analyst') -> Dict[str, Any]:
     """
     Registers a new user with salted PBKDF2:SHA-256 password hashing.

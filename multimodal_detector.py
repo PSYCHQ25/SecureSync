@@ -27,6 +27,8 @@ import numpy as np
 try:
     from PIL import Image, ExifTags
     HAS_PIL = True
+    # Safe limit: reject images over 100 million pixels (decompression bomb protection)
+    Image.MAX_IMAGE_PIXELS = 100_000_000
 except ImportError:
     HAS_PIL = False
 
@@ -57,20 +59,29 @@ def calculate_entropy(data: bytes) -> float:
     return round(entropy, 4)
 
 
-def extract_strings_from_bytes(data: bytes, min_length: int = 4) -> List[str]:
-    """Extracts printable ASCII strings from binary payload."""
-    result = []
-    current = []
-    for b in data:
-        if 32 <= b <= 126:
-            current.append(chr(b))
-        else:
-            if len(current) >= min_length:
-                result.append("".join(current))
-            current = []
-    if len(current) >= min_length:
-        result.append("".join(current))
-    return result
+def extract_strings_from_bytes(data: bytes, min_length: int = 4, max_strings: int = 50000) -> List[str]:
+    """
+    Extracts printable ASCII strings from binary payload in a memory-safe, CPU-efficient manner.
+    For large payloads (>10 MB), scans header and footer regions (first 5 MB and last 5 MB)
+    where container atoms, EXIF, ID3 tags, and metadata structures reside.
+    """
+    if not data:
+        return []
+    if len(data) > 10 * 1024 * 1024:
+        sample_data = data[:5 * 1024 * 1024] + data[-5 * 1024 * 1024:]
+    else:
+        sample_data = data
+
+    pattern = re.compile(rb'[\x20-\x7e]{' + str(min_length).encode() + rb',}')
+    strings = []
+    for m in pattern.finditer(sample_data):
+        try:
+            strings.append(m.group(0).decode('ascii', errors='ignore'))
+            if len(strings) >= max_strings:
+                break
+        except Exception:
+            continue
+    return strings
 
 
 # =============================================================================
@@ -162,6 +173,15 @@ class ImageThreatDetector:
                             })
                             reasons.append(f"Forensic metadata identified processing by {sig.title()}.")
                             break
+            except (Image.DecompressionBombError if HAS_PIL and hasattr(Image, 'DecompressionBombError') else Exception) as e:
+                forensic_details["pil_error"] = f"Decompression bomb warning: {str(e)}"
+                indicators.append({
+                    "name": "Decompression Bomb / DoS Payload",
+                    "severity": "CRITICAL",
+                    "tag": "Decompression Bomb",
+                    "explanation": "Image dimensions or pixel volume exceed maximum safe decompression threshold. Detected possible zip/decompression bomb denial-of-service vector."
+                })
+                reasons.append("Image payload triggered decompression bomb safety threshold.")
             except Exception as e:
                 forensic_details["pil_error"] = str(e)
 
@@ -370,18 +390,28 @@ class AudioThreatDetector:
                 forensic_details["sample_rate"] = sr
                 if len(data.shape) > 1:
                     forensic_details["channels"] = data.shape[1]
-                    samples = data[:, 0].astype(np.float32)
+                    raw_channel = data[:, 0]
                 else:
                     forensic_details["channels"] = 1
-                    samples = data.astype(np.float32)
+                    raw_channel = data
+
+                duration = len(raw_channel) / float(sr)
+                forensic_details["duration_seconds"] = round(duration, 2)
+
+                # Memory optimization for large audio uploads (up to 100 MB):
+                # Avoid allocating huge float32 arrays for tens of millions of samples.
+                if len(raw_channel) > 200000:
+                    step = max(1, len(raw_channel) // 100000)
+                    sub_samples = raw_channel[::step].astype(np.float32)
+                else:
+                    sub_samples = raw_channel.astype(np.float32)
 
                 # Normalize to [-1.0, 1.0]
-                max_val = np.max(np.abs(samples))
+                max_val = np.max(np.abs(sub_samples))
                 if max_val > 0:
-                    samples = samples / max_val
-
-                duration = len(samples) / float(sr)
-                forensic_details["duration_seconds"] = round(duration, 2)
+                    samples = sub_samples / max_val
+                else:
+                    samples = sub_samples
             except Exception as e:
                 forensic_details["wav_parse_error"] = str(e)
 
@@ -795,12 +825,13 @@ def get_video_detector() -> VideoThreatDetector:
 def validate_image_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optional[str]]:
     """
     Validates uploaded image file bytes, format magic signatures, and integrity.
+    Supports up to 100 MB per file with decompression bomb defense.
     Returns (is_valid, error_message).
     """
     if not file_bytes:
         return False, "Uploaded image file is empty (0 bytes)."
-    if len(file_bytes) > 15 * 1024 * 1024:
-        return False, "Image file exceeds maximum permitted size of 15 MB."
+    if len(file_bytes) > 100 * 1024 * 1024:
+        return False, "Image file exceeds maximum permitted size of 100 MB."
 
     allowed_exts = ('.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp')
     if not any(filename.lower().endswith(ext) for ext in allowed_exts):
@@ -818,6 +849,8 @@ def validate_image_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optiona
             try:
                 img = Image.open(io.BytesIO(file_bytes))
                 img.verify()
+            except (Image.DecompressionBombError if hasattr(Image, 'DecompressionBombError') else Exception):
+                return False, "Image exceeds maximum safe decompression limits (decompression bomb attack detected)."
             except Exception:
                 return False, "Uploaded file is not a valid or readable image. Please provide an uncorrupted JPG, PNG, WEBP, GIF, or BMP file."
         else:
@@ -828,6 +861,10 @@ def validate_image_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optiona
             img = Image.open(io.BytesIO(file_bytes))
             if img.width <= 0 or img.height <= 0:
                 return False, "Image has invalid or corrupted dimensions."
+            if img.width * img.height > 100_000_000:
+                return False, "Image dimensions exceed maximum safe limit of 100 megapixels (decompression bomb defense)."
+        except (Image.DecompressionBombError if hasattr(Image, 'DecompressionBombError') else Exception):
+            return False, "Image exceeds maximum safe decompression limits (decompression bomb attack detected)."
         except Exception as e:
             return False, f"Image file is corrupted and could not be decoded: {str(e)}"
 
@@ -837,12 +874,13 @@ def validate_image_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optiona
 def validate_audio_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optional[str]]:
     """
     Validates uploaded audio file bytes, format headers, and stream readability.
+    Supports up to 100 MB per file.
     Returns (is_valid, error_message).
     """
     if not file_bytes:
         return False, "Uploaded audio file is empty (0 bytes)."
-    if len(file_bytes) > 25 * 1024 * 1024:
-        return False, "Audio file exceeds maximum permitted size of 25 MB."
+    if len(file_bytes) > 100 * 1024 * 1024:
+        return False, "Audio file exceeds maximum permitted size of 100 MB."
 
     allowed_exts = ('.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac')
     if not any(filename.lower().endswith(ext) for ext in allowed_exts):
@@ -864,12 +902,13 @@ def validate_audio_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optiona
 def validate_video_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optional[str]]:
     """
     Validates uploaded video file bytes, container atoms, and format integrity.
+    Supports up to 100 MB per file.
     Returns (is_valid, error_message).
     """
     if not file_bytes:
         return False, "Uploaded video file is empty (0 bytes)."
-    if len(file_bytes) > 35 * 1024 * 1024:
-        return False, "Video file exceeds maximum permitted size of 35 MB."
+    if len(file_bytes) > 100 * 1024 * 1024:
+        return False, "Video file exceeds maximum permitted size of 100 MB."
 
     allowed_exts = ('.mp4', '.webm', '.mkv', '.mov', '.avi')
     if not any(filename.lower().endswith(ext) for ext in allowed_exts):
@@ -884,4 +923,5 @@ def validate_video_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optiona
         return False, "Uploaded file does not contain a recognized, valid video container. Please provide an uncorrupted MP4, WEBM, MKV, or MOV file."
 
     return True, None
+
 

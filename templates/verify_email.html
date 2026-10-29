@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SecureSync – Multi Detection System | Verify Your Identity</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=5.2">
+    <script src="{{ url_for('static', filename='theme.js') }}?v=5.0"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        /* ── OTP Verification Screen ───────────────────────────────────── */
+        .otp-icon-wrap {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            background: var(--primary-light);
+            border: 2px solid var(--primary-border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 20px;
+            color: var(--primary);
+            animation: otp-pulse 2.5s ease-in-out infinite;
+        }
+
+        @keyframes otp-pulse {
+            0%, 100% { box-shadow: 0 0 0 0 var(--primary-border); }
+            50%       { box-shadow: 0 0 0 10px transparent; }
+        }
+
+        .otp-masked-email {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 12px;
+            background: var(--bg-subtle);
+            border: 1px solid var(--border-color);
+            border-radius: 999px;
+            font-family: var(--font-mono);
+            font-size: 0.82rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 24px;
+        }
+
+        /* 6-digit OTP input boxes */
+        .otp-inputs-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin: 20px 0 8px;
+        }
+
+        .otp-digit-input {
+            width: 50px;
+            height: 58px;
+            text-align: center;
+            font-family: var(--font-mono);
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            background: var(--bg-input);
+            border: 2px solid var(--border-color);
+            border-radius: var(--radius-md);
+            outline: none;
+            transition: border-color 0.18s, box-shadow 0.18s, transform 0.1s;
+            caret-color: var(--primary);
+            -webkit-appearance: none;
+            -moz-appearance: textfield;
+        }
+
+        .otp-digit-input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px var(--primary-subtle);
+            transform: translateY(-2px);
+        }
+
+        .otp-digit-input.otp-filled {
+            border-color: var(--primary);
+            background: var(--primary-subtle);
+        }
+
+        .otp-digit-input.otp-error {
+            border-color: var(--red-threat);
+            background: var(--red-bg);
+            animation: otp-shake 0.4s ease;
+        }
+
+        @keyframes otp-shake {
+            0%, 100% { transform: translateX(0); }
+            20%       { transform: translateX(-4px); }
+            60%       { transform: translateX(4px); }
+            80%       { transform: translateX(-2px); }
+        }
+
+        /* Divider between digit groups */
+        .otp-separator {
+            width: 16px;
+            height: 2px;
+            background: var(--border-color);
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        /* Countdown timer */
+        .otp-timer-bar {
+            height: 4px;
+            background: var(--bg-subtle);
+            border-radius: 999px;
+            overflow: hidden;
+            margin: 16px 0 12px;
+        }
+
+        .otp-timer-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--primary), var(--primary-hover));
+            border-radius: 999px;
+            transition: width 1s linear, background-color 0.5s;
+        }
+
+        .otp-timer-fill.expired {
+            background: linear-gradient(90deg, var(--red-threat), var(--red-hover));
+        }
+
+        .otp-timer-text {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-bottom: 16px;
+        }
+
+        #otp-countdown {
+            font-weight: 600;
+            color: var(--primary);
+            font-family: var(--font-mono);
+            transition: color 0.3s;
+        }
+
+        #otp-countdown.expired {
+            color: var(--red-threat);
+        }
+
+        /* Resend row */
+        .otp-resend-row {
+            text-align: center;
+            font-size: 0.83rem;
+            color: var(--text-muted);
+            margin-top: 14px;
+        }
+
+        .otp-resend-btn {
+            background: none;
+            border: none;
+            color: var(--primary);
+            font-weight: 600;
+            font-size: 0.83rem;
+            cursor: pointer;
+            padding: 0;
+            font-family: inherit;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+            transition: color 0.15s;
+        }
+
+        .otp-resend-btn:disabled {
+            color: var(--text-muted);
+            cursor: not-allowed;
+            text-decoration: none;
+        }
+
+        .otp-resend-btn:hover:not(:disabled) {
+            color: var(--primary-hover);
+        }
+
+        /* Loading state on submit */
+        .btn-primary.otp-loading {
+            opacity: 0.7;
+            pointer-events: none;
+        }
+
+        .btn-primary.otp-loading .otp-btn-text { display: none; }
+        .otp-spinner { display: none; }
+        .btn-primary.otp-loading .otp-spinner { display: inline-flex; align-items: center; gap: 8px; }
+
+        /* Security badge row */
+        .otp-security-badges {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            margin-top: 18px;
+            flex-wrap: wrap;
+        }
+
+        .otp-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            letter-spacing: 0.02em;
+        }
+
+        .otp-badge svg { color: var(--green-safe); }
+
+        /* Purpose-specific header gradient accent */
+        .otp-card-accent {
+            height: 3px;
+            border-radius: 3px 3px 0 0;
+            background: linear-gradient(90deg, var(--primary), var(--primary-hover));
+            margin: -1px -1px 0;
+        }
+
+        .otp-card-accent.challenge { background: linear-gradient(90deg, #f59e0b, #ef4444); }
+
+        /* Purpose badge */
+        .otp-purpose-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+        }
+
+        .otp-purpose-badge.email-verify {
+            background: var(--primary-light);
+            color: var(--primary);
+            border: 1px solid var(--primary-border);
+        }
+
+        .otp-purpose-badge.login-challenge {
+            background: var(--amber-bg);
+            color: var(--amber-warn);
+            border: 1px solid var(--amber-border);
+        }
+
+        /* Info callout */
+        .otp-info-callout {
+            background: var(--bg-subtle);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            margin-top: 16px;
+            display: flex;
+            align-items: flex-start;
+            gap: 9px;
+            line-height: 1.5;
+        }
+
+        .otp-info-callout svg { color: var(--primary); flex-shrink: 0; margin-top: 1px; }
+    </style>
+</head>
+<body class="auth-body">
+    <div class="subtle-bg-pattern"></div>
+
+    <div class="auth-container">
+        <!-- Brand Header -->
+        <div class="auth-brand">
+            <div class="brand-icon auth-icon">
+                <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="M9 12l2 2 4-4" />
+                </svg>
+            </div>
+            <h1>SecureSync</h1>
+            <span class="auth-subtitle">Multi Detection System</span>
+        </div>
+
+        <!-- OTP Card -->
+        <div class="auth-card card" id="otp-card">
+            <!-- Top accent stripe -->
+            <div class="otp-card-accent {% if purpose == 'login_challenge' %}challenge{% endif %}"></div>
+
+            <div class="auth-card-header" style="text-align: center; padding: 28px 28px 0;">
+                <!-- Icon -->
+                <div class="otp-icon-wrap">
+                    {% if purpose == 'login_challenge' %}
+                    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        <path d="M12 8v4M12 16h.01"/>
+                    </svg>
+                    {% else %}
+                    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+                        <polyline points="22,6 12,13 2,6"/>
+                    </svg>
+                    {% endif %}
+                </div>
+
+                <!-- Purpose badge -->
+                {% if purpose == 'login_challenge' %}
+                <div class="otp-purpose-badge login-challenge">
+                    <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>
+                    </svg>
+                    Security Check
+                </div>
+                <h2 style="font-size: 1.35rem; margin-bottom: 8px;">Verify Your Identity</h2>
+                <p style="color: var(--text-secondary); font-size: 0.88rem; line-height: 1.5;">
+                    We detected a login from an unrecognised device.<br>Enter the 6-digit code sent to:
+                </p>
+                {% else %}
+                <div class="otp-purpose-badge email-verify">
+                    <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                        <polyline points="22 4 12 14.01 9 11.01"/>
+                    </svg>
+                    Email Verification
+                </div>
+                <h2 style="font-size: 1.35rem; margin-bottom: 8px;">Confirm Your Email</h2>
+                <p style="color: var(--text-secondary); font-size: 0.88rem; line-height: 1.5;">
+                    We sent a 6-digit code to activate your account:
+                </p>
+                {% endif %}
+
+                <!-- Masked email pill -->
+                <div class="otp-masked-email">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+                        <polyline points="22,6 12,13 2,6"/>
+                    </svg>
+                    {{ masked_email }}
+                </div>
+            </div>
+
+            <!-- Flash Alerts -->
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            {% for category, message in messages %}
+            <div class="auth-alert alert-{{ category }}" style="margin: 0 28px 8px;">
+                <span>{{ message }}</span>
+            </div>
+            {% endfor %}
+            {% endif %}
+            {% endwith %}
+
+            <!-- OTP Form -->
+            <form action="" method="POST" class="auth-form" id="otp-form" style="padding: 0 28px 28px;">
+                <input type="hidden" name="action" value="verify" id="otp-action">
+
+                <!-- 6-digit input boxes -->
+                <div class="otp-inputs-row" id="otp-boxes" role="group" aria-label="6-digit verification code">
+                    <input type="text" class="otp-digit-input" id="otp-1" name="otp_1"
+                        maxlength="1" inputmode="numeric" pattern="[0-9]"
+                        autocomplete="one-time-code" aria-label="Digit 1" autofocus>
+                    <input type="text" class="otp-digit-input" id="otp-2" name="otp_2"
+                        maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 2">
+                    <input type="text" class="otp-digit-input" id="otp-3" name="otp_3"
+                        maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 3">
+                    <!-- Visual separator -->
+                    <div class="otp-separator" aria-hidden="true"></div>
+                    <input type="text" class="otp-digit-input" id="otp-4" name="otp_4"
+                        maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 4">
+                    <input type="text" class="otp-digit-input" id="otp-5" name="otp_5"
+                        maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 5">
+                    <input type="text" class="otp-digit-input" id="otp-6" name="otp_6"
+                        maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Digit 6">
+                </div>
+                <!-- Hidden concatenated field as fallback -->
+                <input type="hidden" name="otp_full" id="otp-full-hidden">
+
+                <!-- Countdown timer -->
+                <div class="otp-timer-bar" title="Code expires countdown">
+                    <div class="otp-timer-fill" id="otp-timer-fill" style="width: 100%;"></div>
+                </div>
+                <div class="otp-timer-text">
+                    <span>Code expires in</span>
+                    <span id="otp-countdown" aria-live="polite">{{ expiry_seconds // 60 }}:{{ '%02d' % (expiry_seconds % 60) }}</span>
+                </div>
+
+                <!-- Submit button -->
+                <button type="submit" class="btn-primary auth-submit-btn" id="otp-submit-btn">
+                    <span class="otp-btn-text" style="display: inline-flex; align-items: center; gap: 8px;">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                            <polyline points="22 4 12 14.01 9 11.01"/>
+                        </svg>
+                        Verify Code
+                    </span>
+                    <span class="otp-spinner">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"
+                             style="animation: spin 0.8s linear infinite;">
+                            <circle cx="12" cy="12" r="10" stroke-opacity="0.25"/>
+                            <path d="M12 2a10 10 0 0 1 10 10" stroke-opacity="1"/>
+                        </svg>
+                        Verifying…
+                    </span>
+                </button>
+
+                <!-- Resend controls -->
+                <div class="otp-resend-row">
+                    <span>Didn't receive the code?</span>
+                    {% if can_resend %}
+                    <form method="POST" style="display: inline;" id="resend-form">
+                        <input type="hidden" name="action" value="resend">
+                        <button type="submit" class="otp-resend-btn" id="resend-btn">Send again</button>
+                    </form>
+                    {% else %}
+                    <button type="button" class="otp-resend-btn" id="resend-btn" disabled
+                        data-cooldown="{{ resend_cooldown }}">
+                        Resend in <span id="resend-countdown">{{ resend_cooldown }}</span>s
+                    </button>
+                    {% endif %}
+                </div>
+
+                <!-- Info callout -->
+                <div class="otp-info-callout">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="12" y1="16" x2="12" y2="12"/>
+                        <line x1="12" y1="8" x2="12.01" y2="8"/>
+                    </svg>
+                    <span>
+                        {% if purpose == 'login_challenge' %}
+                        This security step protects your account from unauthorised access. The code expires in 5 minutes and can only be used once. SecureSync will never ask for this code over phone or chat.
+                        {% else %}
+                        Check your inbox and spam folder. The code expires in 5 minutes and can only be used once. SecureSync will never ask for this code over phone or chat.
+                        {% endif %}
+                    </span>
+                </div>
+            </form>
+
+            <!-- Bail-out links -->
+            <div class="auth-footer-links" style="padding: 0 28px 24px; text-align: center;">
+                {% if purpose == 'login_challenge' %}
+                <span><a href="{{ url_for('logout') }}" style="color: var(--text-muted); font-size: 0.8rem;">Cancel and sign out</a></span>
+                {% else %}
+                <span><a href="{{ url_for('login') }}" style="color: var(--text-muted); font-size: 0.8rem;">Back to Sign In</a></span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Security Badges -->
+        <div class="otp-security-badges">
+            <div class="otp-badge">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+                </svg>
+                Single-use code
+            </div>
+            <div class="otp-badge">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                </svg>
+                5-min expiry
+            </div>
+            <div class="otp-badge">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                </svg>
+                SHA-256 hashed
+            </div>
+            <div class="otp-badge">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                </svg>
+                5 attempt limit
+            </div>
+        </div>
+
+        <div style="margin-top: 16px; text-align: center; font-size: 0.8rem; color: var(--text-muted);">
+            <a href="{{ url_for('privacy') }}" style="color: var(--primary); text-decoration: none;">Privacy Policy</a>
+            &bull;
+            <a href="{{ url_for('terms') }}" style="color: var(--primary); text-decoration: none;">Terms of Service</a>
+        </div>
+
+        {% include 'footer.html' %}
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        // ── 1. OTP digit boxes — auto-advance, backspace, paste ───────────
+        const inputs = Array.from(document.querySelectorAll('.otp-digit-input'));
+        const fullHidden = document.getElementById('otp-full-hidden');
+        const submitBtn = document.getElementById('otp-submit-btn');
+
+        function syncHidden() {
+            fullHidden.value = inputs.map(i => i.value).join('');
+        }
+
+        function isComplete() {
+            return inputs.every(i => /^\d$/.test(i.value));
+        }
+
+        inputs.forEach((input, idx) => {
+            input.addEventListener('input', function (e) {
+                const val = this.value.replace(/\D/g, '');
+                this.value = val.slice(-1);
+                if (val) this.classList.add('otp-filled');
+                else this.classList.remove('otp-filled');
+                this.classList.remove('otp-error');
+                syncHidden();
+                if (this.value && idx < inputs.length - 1) {
+                    inputs[idx + 1].focus();
+                }
+                if (isComplete()) {
+                    submitBtn.focus();
+                }
+            });
+
+            input.addEventListener('keydown', function (e) {
+                if (e.key === 'Backspace') {
+                    if (!this.value && idx > 0) {
+                        inputs[idx - 1].value = '';
+                        inputs[idx - 1].classList.remove('otp-filled');
+                        inputs[idx - 1].focus();
+                        syncHidden();
+                    }
+                }
+                if (e.key === 'ArrowLeft' && idx > 0) inputs[idx - 1].focus();
+                if (e.key === 'ArrowRight' && idx < inputs.length - 1) inputs[idx + 1].focus();
+            });
+
+            // Paste the full code across boxes
+            input.addEventListener('paste', function (e) {
+                e.preventDefault();
+                const text = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '');
+                text.split('').slice(0, 6).forEach((ch, i) => {
+                    if (inputs[i]) {
+                        inputs[i].value = ch;
+                        inputs[i].classList.add('otp-filled');
+                    }
+                });
+                syncHidden();
+                const last = Math.min(text.length, 6) - 1;
+                if (last >= 0 && inputs[last]) inputs[last].focus();
+                if (isComplete()) submitBtn.focus();
+            });
+
+            // Digit-only click select
+            input.addEventListener('focus', function () { this.select(); });
+        });
+
+        // ── 2. Submit loading state ────────────────────────────────────────
+        const otpForm = document.getElementById('otp-form');
+        otpForm.addEventListener('submit', function (e) {
+            if (!isComplete()) {
+                e.preventDefault();
+                inputs.forEach(i => i.classList.add('otp-error'));
+                inputs[0].focus();
+                return;
+            }
+            submitBtn.classList.add('otp-loading');
+        });
+
+        // ── 3. Countdown timer ─────────────────────────────────────────────
+        const EXPIRY = {{ expiry_seconds }};
+        let secondsLeft = EXPIRY;
+        const fill = document.getElementById('otp-timer-fill');
+        const countdownEl = document.getElementById('otp-countdown');
+
+        function formatTime(s) {
+            const m = Math.floor(s / 60);
+            const sec = s % 60;
+            return m + ':' + String(sec).padStart(2, '0');
+        }
+
+        const timer = setInterval(function () {
+            secondsLeft--;
+            if (secondsLeft <= 0) {
+                secondsLeft = 0;
+                clearInterval(timer);
+                fill.classList.add('expired');
+                countdownEl.classList.add('expired');
+                countdownEl.textContent = 'Expired';
+                submitBtn.disabled = true;
+                submitBtn.style.opacity = '0.5';
+            } else {
+                fill.style.width = ((secondsLeft / EXPIRY) * 100) + '%';
+                countdownEl.textContent = formatTime(secondsLeft);
+                if (secondsLeft <= 30) {
+                    fill.style.background = 'linear-gradient(90deg, var(--red-threat), var(--red-hover))';
+                    countdownEl.style.color = 'var(--red-threat)';
+                }
+            }
+        }, 1000);
+
+        // ── 4. Resend countdown (if in cooldown) ──────────────────────────
+        const resendBtn = document.getElementById('resend-btn');
+        const resendCountdownEl = document.getElementById('resend-countdown');
+        if (resendBtn && resendBtn.disabled) {
+            let cd = parseInt(resendBtn.dataset.cooldown || '60', 10);
+            const resendTimer = setInterval(function () {
+                cd--;
+                if (cd <= 0) {
+                    clearInterval(resendTimer);
+                    resendBtn.disabled = false;
+                    resendBtn.textContent = 'Send again';
+                } else {
+                    if (resendCountdownEl) resendCountdownEl.textContent = cd;
+                }
+            }, 1000);
+        }
+    })();
+    </script>
+
+    <style>
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to   { transform: rotate(360deg); }
+        }
+    </style>
+</body>
+</html>
