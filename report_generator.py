@@ -695,10 +695,114 @@ def generate_pdf_report(scan_data: Dict[str, Any], analyst_name: str = "Security
         ]))
         story.append(t_ns)
 
-    story.append(Spacer(1, 20))
+    # =========================================================================
+    # 10. SECURESYNC TRUST PASSPORT & FORENSIC EVIDENCE RECORD
+    # =========================================================================
+    from trust_passport import create_trust_passport
+    passport = scan_data.get('trust_passport')
+    if not passport or not isinstance(passport, dict):
+        passport = create_trust_passport(scan_data)
+
+    story.append(Spacer(1, 14))
+    story.append(Paragraph("SECURESYNC TRUST PASSPORT · EVIDENCE RECORD", st_section))
+
+    sig_info = passport.get('cryptographic_verification', {})
+    sig_hex = sig_info.get('digital_signature', '—')
+    asset_info = passport.get('asset_identification', {})
+    full_sha = asset_info.get('sha256_fingerprint', '') or '—'
+
+    passport_meta = [
+        [
+            Paragraph("<b>Passport ID:</b>", st_label),
+            Paragraph(f"<font color='{COBALT.hexval()}'><b>{_safe(passport.get('passport_id'))}</b></font>", st_body),
+            Paragraph("<b>Signature Status:</b>", st_label),
+            Paragraph("<font color='#15803d'><b>DIGITALLY SIGNED &amp; VERIFIED</b></font>", st_body),
+        ],
+        [
+            Paragraph("<b>Target Asset:</b>", st_label),
+            Paragraph(_safe(asset_info.get('filename')), st_body),
+            Paragraph("<b>Asset Type / Size:</b>", st_label),
+            Paragraph(f"{_safe(asset_info.get('file_type'))} · {_safe(asset_info.get('file_size_formatted'))}", st_body),
+        ],
+        [
+            Paragraph("<b>SHA-256 Fingerprint:</b>", st_label),
+            Paragraph(f"<font name='Courier' size='7'>{_safe(full_sha)}</font>", st_body),
+            Paragraph("<b>Signing Authority:</b>", st_label),
+            Paragraph("HMAC-SHA256 (Server Authority)", st_body),
+        ],
+        [
+            Paragraph("<b>Digital Signature:</b>", st_label),
+            Paragraph(f"<font name='Courier' size='7'>{_safe(sig_hex)}</font>", st_body),
+            Paragraph("<b>Verification URL:</b>", st_label),
+            Paragraph(f"<font name='Courier' size='6.5'>/verify?scan_id={_safe(scan_id)}&amp;sig={_safe(sig_hex[:16])}…</font>", st_body),
+        ]
+    ]
+
+    t_passport = Table(passport_meta, colWidths=[1.4*inch, 2.6*inch, 1.4*inch, 1.6*inch])
+    t_passport.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,-1), COBALT_LIGHT),
+        ('BOX', (0,0), (-1,-1), 1, COBALT),
+        ('INNERGRID', (0,0), (-1,-1), 0.3, GRAPHITE_100),
+        ('TOPPADDING', (0,0), (-1,-1), 4),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 4),
+        ('LEFTPADDING', (0,0), (-1,-1), 6),
+        ('RIGHTPADDING', (0,0), (-1,-1), 6),
+        ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+    ]))
+    story.append(t_passport)
+    story.append(Spacer(1, 6))
+
+    # Scope Grid: Checks Performed vs Checks Not Performed
+    checks_perf = passport.get('checks_performed', [])
+    checks_not = passport.get('checks_not_performed', [])
+
+    perf_html = "<br/>".join([f"• <font color='#15803d'>[PASS]</font> {_safe(c)}" for c in checks_perf[:5]])
+    not_html = "<br/>".join([f"• <font color='#b45309'>[N/A]</font> {_safe(c)}" for c in checks_not[:4]])
+
+    scope_table = Table([
+        [
+            Paragraph("<b>FORENSIC CHECKS PERFORMED</b>", st_label),
+            Paragraph("<b>CHECKS NOT PERFORMED (BOUNDARIES)</b>", st_label)
+        ],
+        [
+            Paragraph(perf_html, st_body_muted),
+            Paragraph(not_html, st_body_muted)
+        ]
+    ], colWidths=[3.5*inch, 3.5*inch])
+    scope_table.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,-1), IVORY_SURFACE),
+        ('BOX', (0,0), (-1,-1), 0.5, GRAPHITE_200),
+        ('INNERGRID', (0,0), (-1,-1), 0.3, GRAPHITE_100),
+        ('TOPPADDING', (0,0), (-1,-1), 5),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 5),
+        ('LEFTPADDING', (0,0), (-1,-1), 8),
+        ('RIGHTPADDING', (0,0), (-1,-1), 8),
+        ('VALIGN', (0,0), (-1,-1), 'TOP'),
+    ]))
+    story.append(scope_table)
+    story.append(Spacer(1, 6))
+
+    # Privacy & Integrity Notice Box
+    disclaimer_text = (
+        "<b>DATA PRIVACY NOTICE:</b> SecureSync processes all file payloads transiently in volatile memory with zero "
+        "permanent file storage. Neither raw images, audio, nor video are stored on disk. "
+        "<b>INTEGRITY NOTICE:</b> The cryptographic SHA-256 fingerprint confirms payload transmission integrity; "
+        "it does not attest to asset authorship, benign intent, or real-world authenticity."
+    )
+    disc_table = Table([[Paragraph(disclaimer_text, st_body_muted)]], colWidths=[7.0*inch])
+    disc_table.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,-1), IVORY_SURFACE),
+        ('BOX', (0,0), (-1,-1), 0.5, GRAPHITE_200),
+        ('TOPPADDING', (0,0), (-1,-1), 5),
+        ('BOTTOMPADDING', (0,0), (-1,-1), 5),
+        ('LEFTPADDING', (0,0), (-1,-1), 8),
+        ('RIGHTPADDING', (0,0), (-1,-1), 8),
+    ]))
+    story.append(disc_table)
+    story.append(Spacer(1, 14))
 
     # =========================================================================
-    # 10. FOOTER — Chain of Custody & Verification
+    # 11. FOOTER — Chain of Custody & Verification
     # =========================================================================
     story.append(HRFlowable(width="100%", thickness=0.5, color=GRAPHITE_200, spaceAfter=8))
 

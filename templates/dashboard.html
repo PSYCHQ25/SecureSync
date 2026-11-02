@@ -49,12 +49,19 @@
                     </svg>
                     Scan History
                 </button>
-                <a href="{{ url_for('account') }}" title="Profile, Settings &amp; Privacy">
+                <a href="{{ url_for('account') }}" title="Profile &amp; Settings">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                         <circle cx="12" cy="7" r="4"/>
                     </svg>
                     Profile &amp; Settings
+                </a>
+                <a href="{{ url_for('privacy_control') }}" title="Privacy Control Centre">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        <path d="M9 12l2 2 4-4"/>
+                    </svg>
+                    Privacy Control
                 </a>
             </nav>
 
@@ -260,6 +267,9 @@
                                 <line x1="21" y1="21" x2="16.65" y2="16.65"/>
                             </svg>
                             Analyze Text Threat
+                        </button>
+                        <button type="button" class="btn-secondary" id="btn-open-link-inspector" title="Open Safe Link Inspector Tool">
+                            🔗 Safe Link Inspector
                         </button>
                         <button type="button" class="btn-secondary" id="btn-clear">Clear Input</button>
                     </div>
@@ -468,7 +478,16 @@
 
                 <!-- Populated Threat Report State -->
                 <div class="report-content hidden" id="result-state">
-                    
+
+                    <!-- Scanned Image Preview (image modality only, populated by JS) -->
+                    <div id="result-image-preview" style="display:none; text-align:center; margin-bottom:14px;">
+                        <img id="result-image-thumb" src="" alt="Scanned image"
+                             style="max-width:100%; max-height:220px; border-radius:8px;
+                                    border:1px solid var(--border-color); object-fit:contain;">
+                        <div id="result-image-label"
+                             style="font-size:0.78rem; color:var(--text-muted); margin-top:5px;"></div>
+                    </div>
+
                     <!-- Scan Reference ID Banner -->
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
                         <div class="scan-id-badge" id="scan-id-display">
@@ -552,9 +571,46 @@
                         </div>
                     </div>
 
-                    <!-- Quarantined Hyperlinks -->
+                    <!-- Explainable Risk Assessment: Verification Scope & Boundaries -->
+                    <div class="section-container" id="explainable-scope-section" style="margin-top: 18px;">
+                        <span class="section-title">Forensic Scope &amp; Verification Boundaries</span>
+                        <div class="passport-scope-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                <span style="font-size: 0.75rem; font-weight: 700; color: #15803d; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                    <span>✓</span> Passed Checks
+                                </span>
+                                <ul id="explainable-checks-passed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                    <!-- Populated dynamically -->
+                                </ul>
+                            </div>
+                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                <span style="font-size: 0.75rem; font-weight: 700; color: #b91c1c; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                    <span>⚠</span> Flagged Risk Anomalies
+                                </span>
+                                <ul id="explainable-checks-flagged" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                    <!-- Populated dynamically -->
+                                </ul>
+                            </div>
+                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                <span style="font-size: 0.75rem; font-weight: 700; color: #b45309; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                    <span>⚪</span> Operational Boundaries (Unperformed)
+                                </span>
+                                <ul id="explainable-checks-unperformed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                    <!-- Populated dynamically -->
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Safe Link Inspector: Quarantined Hyperlinks -->
                     <div class="section-container hidden" id="links-section" style="margin-top: 18px;">
-                        <span class="section-title">Zero-Trust Quarantined Hyperlinks</span>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
+                            <span class="section-title" style="margin-bottom: 0;">Safe Link Inspector · Zero-Trust Hyperlink Forensics</span>
+                            <span class="flag-badge flag-info" style="font-size: 0.72rem;">🔒 Static SSRF-Protected · Never Auto-Opened</span>
+                        </div>
+                        <div id="links-unverified-warning" style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px; font-size: 0.76rem; color: #b45309;">
+                            <strong>Zero-Trust Static Policy:</strong> Links are statically quarantined and defanged. Under SSRF defenses, external destinations are never dynamically crawled or resolved; unverified status does not guarantee destination safety.
+                        </div>
                         <div class="links-list" id="links-container">
                             <!-- Populated dynamically -->
                         </div>
@@ -566,6 +622,115 @@
                         <ul class="reasons-list" id="reasons-list">
                             <!-- Populated dynamically -->
                         </ul>
+                    </div>
+
+                    <!-- SecureSync Trust Passport & Forensic Evidence Record -->
+                    <div class="section-container" id="trust-passport-section" style="margin-top: 22px; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 18px 20px; background: var(--bg-surface);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: var(--primary-light); color: var(--primary);">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2">
+                                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                                        <polyline points="9 12 11 14 15 10"/>
+                                    </svg>
+                                </span>
+                                <span style="font-weight: 700; font-size: 0.95rem; color: var(--text-primary);">SecureSync Trust Passport</span>
+                            </div>
+                            <span class="flag-badge flag-info" style="font-weight: 600;" id="passport-status-badge">
+                                🔒 Digitally Signed &amp; Tamper-Evident
+                            </span>
+                        </div>
+
+                        <!-- Asset Fingerprint & Metadata Card -->
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px;">
+                            <div class="tech-metric-card" style="padding: 10px 12px;">
+                                <span class="tech-metric-label">Passport ID</span>
+                                <span class="tech-metric-val" id="passport-id-val" style="font-size: 0.82rem; font-family: var(--font-mono); color: var(--primary);">--</span>
+                            </div>
+                            <div class="tech-metric-card" style="padding: 10px 12px;">
+                                <span class="tech-metric-label">Target Asset</span>
+                                <span class="tech-metric-val" id="passport-filename-val" style="font-size: 0.82rem;">--</span>
+                            </div>
+                            <div class="tech-metric-card" style="padding: 10px 12px;">
+                                <span class="tech-metric-label">Asset Format &amp; Size</span>
+                                <span class="tech-metric-val" id="passport-format-val" style="font-size: 0.82rem;">--</span>
+                            </div>
+                            <div class="tech-metric-card" style="padding: 10px 12px;">
+                                <span class="tech-metric-label">Issued At (UTC)</span>
+                                <span class="tech-metric-val" id="passport-timestamp-val" style="font-size: 0.82rem;">--</span>
+                            </div>
+                        </div>
+
+                        <!-- SHA-256 Cryptographic Fingerprint -->
+                        <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 14px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                                <span style="font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">SHA-256 Payload Fingerprint</span>
+                                <button type="button" class="copy-btn" id="btn-copy-sha256" title="Copy SHA-256" style="padding: 2px 6px; font-size: 0.75rem;">📋 Copy</button>
+                            </div>
+                            <div id="passport-sha256-val" style="font-family: var(--font-mono); font-size: 0.78rem; word-break: break-all; color: var(--text-primary);">
+                                --
+                            </div>
+                            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 4px;">
+                                ℹ Cryptographic fingerprint validates payload transmission integrity; it does not attest to asset authenticity or benign intent.
+                            </div>
+                        </div>
+
+                        <!-- Checks Performed vs Boundaries Grid -->
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;" class="passport-scope-grid">
+                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                <span style="font-size: 0.75rem; font-weight: 700; color: #15803d; text-transform: uppercase; display: block; margin-bottom: 6px;">
+                                    ✓ Forensic Checks Performed
+                                </span>
+                                <ul id="passport-checks-performed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                    <!-- Populated dynamically -->
+                                </ul>
+                            </div>
+                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                <span style="font-size: 0.75rem; font-weight: 700; color: #b45309; text-transform: uppercase; display: block; margin-bottom: 6px;">
+                                    ⚠ Operational Boundaries (Unperformed)
+                                </span>
+                                <ul id="passport-checks-not-performed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                    <!-- Populated dynamically -->
+                                </ul>
+                            </div>
+                        </div>
+
+                        <!-- Digital Signature & Verification Link Block -->
+                        <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 14px; gap: 10px; flex-wrap: wrap;">
+                            <div style="flex: 1; min-width: 220px;">
+                                <div style="font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
+                                    Digital Signature (HMAC-SHA256)
+                                </div>
+                                <div id="passport-sig-val" style="font-family: var(--font-mono); font-size: 0.75rem; word-break: break-all; color: var(--text-secondary);">
+                                    --
+                                </div>
+                            </div>
+                            <div>
+                                <a id="btn-verify-passport-link" href="/verify" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="padding: 6px 14px; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                                    </svg>
+                                    Verify Report
+                                </a>
+                            </div>
+                        </div>
+
+                        <!-- Data Privacy Commitment -->
+                        <div style="margin-top: 10px; font-size: 0.73rem; color: var(--text-muted); line-height: 1.5;">
+                            <strong>Privacy &amp; Data Governance:</strong> Zero Permanent Asset Storage — All binary payloads are evaluated transiently in-memory and immediately destroyed. Neither raw visual nor audio files are persisted.
+                        </div>
+                    </div>
+
+                    <!-- Evidence Timeline: Chronological Scan Milestones -->
+                    <div class="section-container" id="evidence-timeline-section" style="margin-top: 22px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 6px;">
+                            <span class="section-title" style="margin-bottom: 0;">Evidence Timeline · Chronological Forensic Milestones</span>
+                            <span class="panel-badge" style="font-size: 0.72rem;">User-Isolated Audit Trail</span>
+                        </div>
+                        <div class="forensic-timeline" id="evidence-timeline-list" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 18px 20px 18px 36px;">
+                            <!-- Populated dynamically -->
+                        </div>
                     </div>
 
                     <!-- Commercial Action Bar: Download PDF & Export JSON -->
@@ -663,6 +828,35 @@
             </div>
             <div class="modal-body" id="scan-detail-body" style="padding: 24px; overflow-y: auto;">
                 <!-- Filled dynamically by script.js -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Standalone Safe Link Inspector Modal -->
+    <div class="modal-overlay hidden" id="link-inspector-modal">
+        <div class="modal-card card" style="max-width: 680px;">
+            <div class="modal-header">
+                <div class="panel-title-wrap">
+                    <span class="panel-badge">ZERO-TRUST NETWORK TOOL</span>
+                    <h3>Safe Link Inspector</h3>
+                </div>
+                <button type="button" class="btn-modal-close" id="btn-close-link-inspector">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px;">
+                <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 14px; line-height: 1.45;">
+                    Inspect suspicious hyperlinks, shorteners, phishing brand lures, direct IPs, or obfuscated URLs (e.g. <code>hxxp://chase-update[.]com</code>) without risking execution. All checks are static and SSRF-hardened.
+                </p>
+                <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+                    <input type="text" id="quick-link-input" class="cyber-input" placeholder="Paste URL (e.g., https://bit.ly/secure-login or 169.254.169.254)..." style="flex: 1;">
+                    <button type="button" class="btn-primary" id="btn-run-link-inspect" style="white-space: nowrap;">Inspect URL</button>
+                </div>
+                <div id="quick-link-loading" class="state-container hidden" style="padding: 20px; text-align: center;">
+                    <div class="radar-spinner" style="margin: 0 auto 10px;"></div>
+                    <p class="loading-text" style="font-size: 0.85rem;">Evaluating domain syntax, SSRF boundaries &amp; threat indicators...</p>
+                </div>
+                <div id="quick-link-result" class="hidden">
+                    <!-- Populated dynamically -->
+                </div>
             </div>
         </div>
     </div>

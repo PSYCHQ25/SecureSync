@@ -103,9 +103,17 @@ class ImageThreatDetector:
         r'claim\s+prize', r'invoice\s+attached', r'password\s+reset', r'cryptocurrency\s+bonus'
     ]
 
-    EDITING_SIGNATURES = [
-        'photoshop', 'gimp', 'canva', 'midjourney', 'stable diffusion', 'dall-e',
-        'stablediffusion', 'comfyui', 'automatic1111', 'faceapp', 'deepfacelab'
+    # Legitimate photo/graphics editing tools — informational only, NOT threat indicators
+    LEGITIMATE_EDITING_TOOLS = [
+        'photoshop', 'gimp', 'canva', 'lightroom', 'affinity', 'pixlr',
+        'paint.net', 'inkscape', 'coreldraw', 'adobe illustrator'
+    ]
+
+    # AI image generation / deepfake tools — suspicious; may indicate synthetic forgery
+    AI_SYNTHESIS_TOOLS = [
+        'midjourney', 'stable diffusion', 'dall-e', 'stablediffusion',
+        'comfyui', 'automatic1111', 'faceapp', 'deepfacelab', 'lensa',
+        'reface', 'deepswap'
     ]
 
     def analyze(self, file_bytes: bytes, filename: str = "upload.jpg") -> Dict[str, Any]:
@@ -162,17 +170,27 @@ class ImageThreatDetector:
                     desc_field = exif_dict.get('ImageDescription', '').lower()
                     combined_meta = f"{software_field} {artist_field} {desc_field}"
 
-                    for sig in self.EDITING_SIGNATURES:
+                    # Check legitimate editing tools first (informational only — NOT a threat indicator)
+                    for sig in self.LEGITIMATE_EDITING_TOOLS:
                         if sig in combined_meta:
                             forensic_details["editing_software_detected"] = sig.title()
-                            indicators.append({
-                                "name": "Synthetic / Image Editing Signature",
-                                "severity": "HIGH",
-                                "tag": "Metadata Tampering",
-                                "explanation": f"Image metadata reveals manipulation software signature: '{sig.title()}'. Highly prevalent in forged documents and synthetic scams."
-                            })
-                            reasons.append(f"Forensic metadata identified processing by {sig.title()}.")
+                            # Record in forensic details but do NOT add to indicators or reasons
+                            # Photoshop/GIMP/Canva are standard professional tools, not threats
                             break
+
+                    # Check AI synthesis / deepfake tools (MEDIUM severity — needs corroboration)
+                    if forensic_details["editing_software_detected"] is None:
+                        for sig in self.AI_SYNTHESIS_TOOLS:
+                            if sig in combined_meta:
+                                forensic_details["editing_software_detected"] = sig.title()
+                                indicators.append({
+                                    "name": "AI Image Generation Tool Signature",
+                                    "severity": "MEDIUM",
+                                    "tag": "Synthetic Media",
+                                    "explanation": f"Image metadata reveals AI synthesis tool signature: '{sig.title()}'. AI-generated images may be used in deepfake or synthetic identity scams. Evaluate alongside other indicators."
+                                })
+                                reasons.append(f"Metadata indicates AI image generation via {sig.title()}.")
+                                break
             except (Image.DecompressionBombError if HAS_PIL and hasattr(Image, 'DecompressionBombError') else Exception) as e:
                 forensic_details["pil_error"] = f"Decompression bomb warning: {str(e)}"
                 indicators.append({
@@ -259,18 +277,35 @@ class ImageThreatDetector:
         high_count = sum(1 for i in indicators if i['severity'] == 'HIGH')
         med_count = sum(1 for i in indicators if i['severity'] == 'MEDIUM')
 
+        # A single corroborating signal is required before escalating MEDIUM/HIGH to a threat.
+        # This prevents a lone AI-tool EXIF tag or entropy spike from triggering false positives.
+        has_corroboration = (
+            forensic_details.get("trailing_data_detected", False) or
+            forensic_details.get("embedded_urls_found", 0) > 0 or
+            entropy > 7.95
+        )
+
         if crit_count > 0 or high_count >= 2:
             classification = "Suspicious / Threat Detected"
             risk_level = "CRITICAL" if (crit_count > 0 or high_count >= 3) else "HIGH"
             is_threat = True
             risk_score = min(99, 70 + (crit_count * 15) + (high_count * 8) + (med_count * 4))
             recommended_action = "🚨 CRITICAL: Do NOT scan embedded QR codes, open extracted URLs, or render this image in privileged applications. Quarantine the file immediately."
-        elif high_count == 1 or med_count >= 2:
+        elif high_count == 1 or (med_count >= 2 and has_corroboration):
             classification = "Suspicious / Potential Risk"
             risk_level = "MEDIUM"
             is_threat = True
             risk_score = min(68, 50 + (high_count * 10) + (med_count * 6))
             recommended_action = "⚠ CAUTION: Suspicious metadata or anomalous entropy detected. Validate origin and inspect in a sandbox before opening."
+        elif med_count >= 1 and not has_corroboration:
+            # Single MEDIUM indicator with no corroboration → LOW risk, not a threat
+            classification = "Low Confidence Signal"
+            risk_level = "LOW"
+            is_threat = False
+            risk_score = min(35, 20 + (med_count * 8))
+            recommended_action = "ℹ INFO: Weak signal detected (e.g. AI-tool metadata) but no corroborating threat indicators found. Treat with standard caution."
+            if not reasons:
+                reasons.append("Weak metadata signal detected without corroborating structural anomalies.")
         else:
             classification = "Legitimate / Clean"
             risk_level = "LOW"

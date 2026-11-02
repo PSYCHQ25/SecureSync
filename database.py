@@ -193,6 +193,7 @@ def init_db():
             cursor.execute('ALTER TABLE scans ADD COLUMN IF NOT EXISTS file_name VARCHAR(255) DEFAULT \'\';')
             cursor.execute('ALTER TABLE scans ADD COLUMN IF NOT EXISTS file_hash VARCHAR(64) DEFAULT \'\';')
             cursor.execute('ALTER TABLE scans ADD COLUMN IF NOT EXISTS technical_details TEXT DEFAULT \'{}\';')
+            cursor.execute('ALTER TABLE scans ADD COLUMN IF NOT EXISTS trust_passport TEXT DEFAULT \'{}\';')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_scans_modality ON scans(modality);')
             # Clean up obsolete legacy tables if present
             cursor.execute('DROP TABLE IF EXISTS scan_history;')
@@ -228,6 +229,7 @@ def init_db():
                     file_name TEXT DEFAULT '',
                     file_hash TEXT DEFAULT '',
                     technical_details TEXT DEFAULT '{}',
+                    trust_passport TEXT DEFAULT '{}',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
                 );
@@ -271,6 +273,8 @@ def init_db():
                 cursor.execute("ALTER TABLE scans ADD COLUMN file_hash TEXT DEFAULT '';")
             if 'technical_details' not in scan_cols:
                 cursor.execute("ALTER TABLE scans ADD COLUMN technical_details TEXT DEFAULT '{}';")
+            if 'trust_passport' not in scan_cols:
+                cursor.execute("ALTER TABLE scans ADD COLUMN trust_passport TEXT DEFAULT '{}';")
 
             cursor.execute("PRAGMA table_info(users)")
             user_cols = [row[1] for row in cursor.fetchall()]
@@ -623,6 +627,22 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def get_user_by_username(username: str) -> Optional[Dict[str, Any]]:
+    """Retrieves user profile by Username."""
+    if not username:
+        return None
+    p = placeholder()
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"SELECT id, username, email, full_name, role, plan FROM users WHERE LOWER(username) = LOWER({p})", (username.strip().lower(),))
+        row = cursor.fetchone()
+        if row:
+            d = dict(row)
+            d['plan'] = d.get('plan') or 'free'
+            return d
+        return None
+
+
 def update_user_profile(user_id: int, full_name: Optional[str] = None, role: Optional[str] = None) -> Dict[str, Any]:
     """Updates user full name and role."""
     if not user_id:
@@ -822,10 +842,12 @@ def save_scan(user_id: int, submitted_message: str, risk_score: int, risk_level:
               threat_classification: str, detection_reasons: List[str],
               suspicious_indicators: List[Dict[str, Any]], recommended_action: str,
               modality: str = 'text', file_name: str = '', file_hash: str = '',
-              technical_details: Optional[Dict[str, Any]] = None) -> str:
+              technical_details: Optional[Dict[str, Any]] = None,
+              trust_passport: Optional[Dict[str, Any]] = None) -> str:
     """
     Saves a complete scan report linked to a user. Returns the generated unique scan_id.
     Supports multi-modal threats (text, image, audio, video).
+    Attaches a cryptographically signed SecureSync Trust Passport evidence record.
     Validates that user_id exists in the users table before insertion to enforce referential integrity.
     """
     if not user_id:
@@ -867,23 +889,61 @@ def save_scan(user_id: int, submitted_message: str, risk_score: int, risk_level:
         clean_fhash = (file_hash or '').replace('\x00', '')
         clean_reasons = [r.replace('\x00', '') if isinstance(r, str) else r for r in (detection_reasons or [])]
         clean_indicators = suspicious_indicators if suspicious_indicators is not None else []
-        clean_tech = technical_details if technical_details is not None else {}
+        clean_tech = dict(technical_details) if technical_details is not None else {}
+
+        # Build or attach Trust Passport evidence record
+        if trust_passport is None:
+            from trust_passport import create_trust_passport
+            scan_context = {
+                "scan_id": scan_id,
+                "modality": clean_modality,
+                "risk_score": int(risk_score),
+                "risk_level": clean_risk,
+                "threat_classification": clean_class,
+                "is_threat": (clean_risk in ('HIGH', 'CRITICAL') or int(risk_score) >= 50),
+                "recommended_action": clean_action,
+                "file_name": clean_fname,
+                "file_hash": clean_fhash,
+                "suspicious_indicators": clean_indicators,
+                "detection_reasons": clean_reasons,
+                "technical_details": clean_tech,
+                "submitted_message": clean_msg
+            }
+            passport = create_trust_passport(scan_context)
+        else:
+            passport = trust_passport
+
+        clean_tech['trust_passport'] = passport
 
         reasons_json = json.dumps(clean_reasons).replace('\x00', '')
         indicators_json = json.dumps(clean_indicators).replace('\x00', '')
         tech_json = json.dumps(clean_tech).replace('\x00', '')
+        passport_json = json.dumps(passport).replace('\x00', '')
 
-        cursor.execute(f"""
-            INSERT INTO scans (
-                scan_id, user_id, submitted_message, risk_score, risk_level,
-                threat_classification, detection_reasons, suspicious_indicators,
-                recommended_action, modality, file_name, file_hash, technical_details
-            ) VALUES ({p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p})
-        """, (
-            scan_id, user_id, clean_msg, int(risk_score), clean_risk,
-            clean_class, reasons_json, indicators_json, clean_action,
-            clean_modality, clean_fname, clean_fhash, tech_json
-        ))
+        try:
+            cursor.execute(f"""
+                INSERT INTO scans (
+                    scan_id, user_id, submitted_message, risk_score, risk_level,
+                    threat_classification, detection_reasons, suspicious_indicators,
+                    recommended_action, modality, file_name, file_hash, technical_details, trust_passport
+                ) VALUES ({p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p})
+            """, (
+                scan_id, user_id, clean_msg, int(risk_score), clean_risk,
+                clean_class, reasons_json, indicators_json, clean_action,
+                clean_modality, clean_fname, clean_fhash, tech_json, passport_json
+            ))
+        except Exception:
+            cursor.execute(f"""
+                INSERT INTO scans (
+                    scan_id, user_id, submitted_message, risk_score, risk_level,
+                    threat_classification, detection_reasons, suspicious_indicators,
+                    recommended_action, modality, file_name, file_hash, technical_details
+                ) VALUES ({p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p}, {p})
+            """, (
+                scan_id, user_id, clean_msg, int(risk_score), clean_risk,
+                clean_class, reasons_json, indicators_json, clean_action,
+                clean_modality, clean_fname, clean_fhash, tech_json
+            ))
     return scan_id
 
 
@@ -1023,6 +1083,60 @@ def get_scan_by_id(scan_id: str, user_id: int) -> Optional[Dict[str, Any]]:
         d['classification'] = d.get('threat_classification', 'Unknown')
         d['confidence'] = d.get('risk_score', 0)
         d['modality'] = d.get('modality') or 'text'
+
+        # Ensure Trust Passport evidence record is available
+        passport = d.get('technical_details', {}).get('trust_passport')
+        if not passport:
+            from trust_passport import create_trust_passport
+            passport = create_trust_passport(d)
+        d['trust_passport'] = passport
+
+        return d
+
+
+def get_scan_public_verification_data(scan_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Retrieves public forensic metadata required to verify a digital signature and
+    chain-of-custody for a Trust Passport.
+    STRICT PRIVACY GUARANTEE: Never retrieves or returns submitted_message or user_id,
+    preserving absolute confidentiality of user inputs during public verification.
+    """
+    if not scan_id:
+        return None
+    p = placeholder()
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT scan_id, risk_score, risk_level, threat_classification,
+                   modality, file_name, file_hash, technical_details, created_at
+            FROM scans
+            WHERE scan_id = {p}
+        """, (scan_id.strip(),))
+        row = cursor.fetchone()
+        if not row:
+            return None
+
+        d = dict(row)
+        if isinstance(d.get('technical_details'), str):
+            try:
+                d['technical_details'] = json.loads(d['technical_details'])
+            except Exception:
+                d['technical_details'] = {}
+        elif not isinstance(d.get('technical_details'), dict):
+            d['technical_details'] = {}
+
+        d['created_at'] = str(d.get('created_at', ''))
+        d['date'] = d['created_at'][:19]
+        d['classification'] = d.get('threat_classification', 'Unknown')
+        d['confidence'] = d.get('risk_score', 0)
+        d['modality'] = d.get('modality') or 'text'
+        
+        # Attach Trust Passport
+        passport = d.get('technical_details', {}).get('trust_passport')
+        if not passport:
+            from trust_passport import create_trust_passport
+            passport = create_trust_passport(d)
+        d['trust_passport'] = passport
         return d
 
 
@@ -1037,6 +1151,46 @@ def clear_user_scans(user_id: int) -> Dict[str, Any]:
         cursor = conn.cursor()
         cursor.execute(f"DELETE FROM scans WHERE user_id = {p}", (user_id,))
     return {"success": True, "message": "Scan history cleared successfully."}
+
+
+def delete_user_scan(scan_id: str, user_id: int) -> bool:
+    """
+    Deletes a single scan record strictly verified as owned by user_id.
+    Prevents User B from deleting or modifying User A's scans.
+    """
+    if not user_id or not scan_id:
+        return False
+    try:
+        user_id = int(user_id)
+    except (ValueError, TypeError):
+        return False
+
+    p = placeholder()
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"DELETE FROM scans WHERE scan_id = {p} AND user_id = {p}", (scan_id.strip(), user_id))
+        rowcount = cursor.rowcount
+    return bool(rowcount and rowcount > 0)
+
+
+def delete_user_scans_by_modality(user_id: int, modality: str) -> int:
+    """
+    Deletes scans of a specific modality strictly owned by user_id.
+    """
+    if not user_id or not modality:
+        return 0
+    try:
+        user_id = int(user_id)
+    except (ValueError, TypeError):
+        return 0
+
+    p = placeholder()
+    clean_mod = modality.strip().lower()
+    with DBConnection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"DELETE FROM scans WHERE user_id = {p} AND LOWER(modality) = {p}", (user_id, clean_mod))
+        rowcount = cursor.rowcount or 0
+    return int(rowcount)
 
 
 def export_user_data(user_id: int) -> Optional[Dict[str, Any]]:

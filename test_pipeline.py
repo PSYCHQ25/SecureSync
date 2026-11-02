@@ -758,6 +758,118 @@ class TestSecureSyncPipeline(unittest.TestCase):
             f"Expected stego or URL indicator, got: {indicator_names}"
         )
 
+    def test_image_canva_no_false_positive(self):
+        """
+        Canva-exported images must NOT be flagged as threats.
+        Photoshop, GIMP, and other professional editing tools are legitimate
+        software; their presence in EXIF metadata should record the tool in
+        forensic_details but must never escalate the risk to is_threat=True.
+        """
+        detector = get_image_detector()
+        for software_name in ['Canva', 'Adobe Photoshop CS6', 'GIMP 2.10']:
+            img = Image.new('RGB', (150, 150), color=(200, 210, 220))
+            exif = img.getexif()
+            exif[0x0131] = software_name  # EXIF Software tag
+            buf = io.BytesIO()
+            img.save(buf, format='JPEG', exif=exif.tobytes())
+            result = detector.analyze(buf.getvalue(), f'{software_name.lower().replace(" ", "_")}.jpg')
+            self.assertFalse(
+                result['is_threat'],
+                f"FAIL: '{software_name}' image incorrectly flagged as threat "
+                f"(risk_score={result['risk_score']}, risk_level={result['risk_level']})"
+            )
+            self.assertLess(
+                result['risk_score'], 40,
+                f"FAIL: '{software_name}' image has unexpectedly high risk_score={result['risk_score']}"
+            )
+            # Tool name must be recorded informatively, not as a threat
+            self.assertIsNotNone(
+                result['forensic_details'].get('editing_software_detected'),
+                f"FAIL: editing_software_detected should be set for '{software_name}'"
+            )
+            # Must not appear as a HIGH indicator in the indicators list
+            indicator_severities = [i.get('severity') for i in result.get('indicators', [])]
+            self.assertNotIn(
+                'HIGH', indicator_severities,
+                f"FAIL: '{software_name}' image triggered a HIGH indicator: {result.get('indicators')}"
+            )
+
+    def test_image_ai_generated_no_standalone_threat(self):
+        """
+        An AI-generation tool signature alone (Midjourney, Stable Diffusion, etc.)
+        without any corroborating signal (trailing data, embedded URLs, high entropy)
+        must NOT escalate to is_threat=True. Risk level must be LOW or at most MEDIUM.
+        """
+        detector = get_image_detector()
+        for ai_tool in ['Midjourney', 'StableDiffusion', 'DALL-E']:
+            img = Image.new('RGB', (150, 150), color=(30, 60, 90))
+            exif = img.getexif()
+            exif[0x0131] = ai_tool
+            buf = io.BytesIO()
+            img.save(buf, format='JPEG', exif=exif.tobytes())
+            result = detector.analyze(buf.getvalue(), f'{ai_tool.lower()}_test.jpg')
+            self.assertIn(
+                result['risk_level'], ('LOW', 'MEDIUM'),
+                f"FAIL: '{ai_tool}' alone caused risk_level='{result['risk_level']}' "
+                f"(expected LOW or MEDIUM). score={result['risk_score']}"
+            )
+            self.assertNotIn(
+                result['risk_level'], ('HIGH', 'CRITICAL'),
+                f"FAIL: '{ai_tool}' alone should not produce HIGH/CRITICAL risk."
+            )
+
+    def test_image_result_contains_forensic_fields(self):
+        """Image scan result must expose the key forensic_details fields required for the UI."""
+        detector = get_image_detector()
+        img = Image.new('RGB', (100, 100), color=(0, 128, 255))
+        buf = io.BytesIO()
+        img.save(buf, format='PNG')
+        result = detector.analyze(buf.getvalue(), 'display_test.png')
+        fd = result.get('forensic_details', {})
+        for field in ('sha256', 'dimensions', 'format', 'filename', 'file_size_bytes'):
+            self.assertIn(field, fd, f"forensic_details missing required field '{field}'")
+        self.assertEqual(result['modality'], 'image')
+
+    def test_url_detection_phishing_suspicious_tld(self):
+        """URLs with suspicious TLDs must be flagged with has_suspicious_tld=True."""
+        detector = ScamDetector()
+        text = "Congratulations! Claim your reward at http://claim-prize.xyz/now before it expires."
+        links, _ = detector.extract_and_analyze_urls(text)
+        self.assertTrue(len(links) > 0, "No URLs extracted from phishing text")
+        xyz_link = next((l for l in links if '.xyz' in l['domain']), None)
+        self.assertIsNotNone(xyz_link, "Expected .xyz domain not found in extracted links")
+        self.assertTrue(
+            xyz_link['has_suspicious_tld'],
+            f"FAIL: .xyz domain not flagged as suspicious TLD: {xyz_link}"
+        )
+
+    def test_url_obfuscated_dot_detection(self):
+        """URLs written with [dot] obfuscation must be extracted and analyzed correctly."""
+        detector = ScamDetector()
+        text = "Visit malware[dot]xyz/payload to claim your prize. Do not ignore this."
+        links, safe_text = detector.extract_and_analyze_urls(text)
+        # At least one link should be extracted from the deobfuscated text
+        self.assertTrue(
+            len(links) > 0,
+            "FAIL: No URLs extracted from [dot]-obfuscated text"
+        )
+        domains = [l['domain'] for l in links]
+        self.assertTrue(
+            any('malware' in d or 'xyz' in d for d in domains),
+            f"FAIL: Expected deobfuscated 'malware.xyz' domain not found. Domains: {domains}"
+        )
+
+    def test_url_shortener_flagged(self):
+        """Known URL shorteners must be flagged with is_shortener=True."""
+        detector = ScamDetector()
+        for shortener_url in ['http://bit.ly/abc123', 'https://tinyurl.com/xyz', 'https://short.io/test']:
+            links, _ = detector.extract_and_analyze_urls(shortener_url)
+            self.assertTrue(len(links) > 0, f"No URL extracted from: {shortener_url}")
+            self.assertTrue(
+                links[0]['is_shortener'],
+                f"FAIL: '{shortener_url}' not flagged as shortener. Result: {links[0]}"
+            )
+
     def test_audio_threat_detector_signal_processing(self):
         """Verifies synthetic voice detection heuristics using WAV signal analysis."""
         detector = get_audio_detector()

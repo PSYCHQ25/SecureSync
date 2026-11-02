@@ -46,6 +46,9 @@ from multimodal_detector import (
     validate_video_file
 )
 from report_generator import generate_pdf_report
+from safe_link_inspector import inspect_single_link, extract_and_inspect_all_urls, defang_url
+from evidence_timeline import build_evidence_timeline
+from explainable_risk import evaluate_explainable_risk
 from database import (
     init_db,
     authenticate_user,
@@ -61,6 +64,8 @@ from database import (
     get_user_stats,
     validate_email,
     clear_user_scans,
+    delete_user_scan,
+    delete_user_scans_by_modality,
     export_user_data,
     get_user_privacy_settings,
     update_user_privacy_settings,
@@ -350,6 +355,66 @@ def privacy():
 def terms():
     """Terms of Service and acceptable use policy."""
     return render_template('terms.html')
+
+
+@app.route('/verify', methods=['GET'])
+def verify_page():
+    """
+    Public verification gateway for SecureSync Trust Passports and Forensic Reports.
+    Verifies server-side HMAC-SHA256 digital signatures without exposing private user messages.
+    Supports ?scan_id=...&sig=... query parameters or interactive verification lookup.
+    """
+    scan_id = request.args.get('scan_id', '').strip()
+    signature = (request.args.get('sig') or request.args.get('signature') or '').strip()
+
+    verification_result = None
+    if scan_id and signature:
+        from trust_passport import verify_passport_authenticity
+        verification_result = verify_passport_authenticity(scan_id, signature)
+
+    return render_template(
+        'verify.html',
+        scan_id=scan_id,
+        signature=signature,
+        result=verification_result
+    )
+
+
+@app.route('/api/verify-passport', methods=['GET', 'POST'])
+def api_verify_passport():
+    """
+    API endpoint for automated server-side verification of a SecureSync Trust Passport.
+    Accepts GET query params ?scan_id=...&sig=... or POST JSON/form with scan_id and signature.
+    Returns cryptographic integrity and verification report.
+    """
+    scan_id = ""
+    signature = ""
+
+    if request.method == 'POST':
+        data = request.get_json(silent=True) or request.form
+        scan_id = (data.get('scan_id') or '').strip()
+        signature = (data.get('signature') or data.get('sig') or '').strip()
+        passport_payload = data.get('passport')
+        if passport_payload and isinstance(passport_payload, dict):
+            from trust_passport import verify_standalone_passport
+            res = verify_standalone_passport(passport_payload)
+            return jsonify({"status": "success", "verification": res})
+    else:
+        scan_id = request.args.get('scan_id', '').strip()
+        signature = (request.args.get('sig') or request.args.get('signature') or '').strip()
+
+    if not scan_id or not signature:
+        return jsonify({
+            "status": "error",
+            "message": "Both 'scan_id' and 'signature' (or 'sig') parameters are required."
+        }), 400
+
+    from trust_passport import verify_passport_authenticity
+    result = verify_passport_authenticity(scan_id, signature)
+    return jsonify({
+        "status": "success",
+        "verification": result
+    })
 
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -705,6 +770,37 @@ def account():
         user_stats=user_stats,
         plan_usage=plan_usage
     )
+
+
+@app.route('/privacy-control', methods=['GET'])
+@login_required
+def privacy_control():
+    """Dedicated Privacy Control Centre: Data collection disclosure, retention, and granular deletion."""
+    current_user = get_user_by_id(session['user_id'])
+    privacy_settings = get_user_privacy_settings(session['user_id'])
+    user_stats = get_user_stats(session['user_id'])
+    plan_usage = get_user_plan_usage(session['user_id'])
+    return render_template(
+        'privacy_control.html',
+        current_user=current_user,
+        privacy_settings=privacy_settings,
+        user_stats=user_stats,
+        plan_usage=plan_usage
+    )
+
+
+@app.route('/account/delete-modality', methods=['POST'])
+@login_required
+def delete_modality_history():
+    """Purges historical scans for a specific modality belonging strictly to the current user."""
+    modality = (request.form.get('modality') or '').strip().lower()
+    if modality not in ('text', 'image', 'audio', 'video', 'document'):
+        flash("Invalid modality specified for deletion.", "danger")
+        return redirect(url_for('privacy_control'))
+
+    deleted_count = delete_user_scans_by_modality(session['user_id'], modality)
+    flash(f"Successfully deleted {deleted_count} {modality.title()} scan records from your audit history.", "success")
+    return redirect(url_for('privacy_control'))
 
 
 @app.route('/account/update-profile', methods=['POST'])
@@ -1120,9 +1216,54 @@ def get_single_scan(scan_id):
     scan = get_scan_by_id(scan_id, session['user_id'])
     if not scan:
         return jsonify({"status": "error", "message": "Scan report not found or access denied."}), 404
+
+    # Ensure evidence_timeline and explainable_risk are populated
+    tech = scan.get('technical_details') or {}
+    if 'evidence_timeline' not in scan and 'evidence_timeline' not in tech:
+        scan['evidence_timeline'] = build_evidence_timeline(scan)
+    else:
+        scan['evidence_timeline'] = scan.get('evidence_timeline') or tech.get('evidence_timeline')
+
+    if 'explainable_risk' not in scan and 'explainable_risk' not in tech:
+        scan['explainable_risk'] = evaluate_explainable_risk(scan)
+    else:
+        scan['explainable_risk'] = scan.get('explainable_risk') or tech.get('explainable_risk')
+
     return jsonify({
         "status": "success",
         "scan": scan
+    })
+
+
+@app.route('/api/scan/<scan_id>', methods=['DELETE'])
+@login_required
+def delete_single_scan(scan_id):
+    """User-controlled deletion of a specific scan strictly owned by the current user."""
+    success = delete_user_scan(scan_id, session['user_id'])
+    if not success:
+        return jsonify({"status": "error", "message": "Scan record not found or access denied."}), 404
+    return jsonify({
+        "status": "success",
+        "message": f"Scan record '{scan_id}' permanently deleted from your history."
+    })
+
+
+@app.route('/api/inspect-link', methods=['POST'])
+@login_required
+def api_inspect_link():
+    """
+    Safe Link Inspector API: Performs static zero-trust inspection of a submitted URL.
+    Enforces strict SSRF defense. Never fetches live external URLs.
+    """
+    data = request.get_json(silent=True) or request.form
+    raw_url = (data.get('url') or '').strip()
+    if not raw_url:
+        return jsonify({"status": "error", "message": "Please provide a URL to inspect."}), 400
+
+    inspection = inspect_single_link(raw_url)
+    return jsonify({
+        "status": "success",
+        "inspection": inspection
     })
 
 
@@ -1215,6 +1356,11 @@ def scan_image():
             technical_details=tech_details
         )
         result['scan_id'] = saved_scan_id
+        result['trust_passport'] = tech_details.get('trust_passport')
+        result['evidence_timeline'] = build_evidence_timeline(result)
+        result['explainable_risk'] = evaluate_explainable_risk(result)
+        tech_details['evidence_timeline'] = result['evidence_timeline']
+        tech_details['explainable_risk'] = result['explainable_risk']
 
         user_stats = get_user_stats(user['id'])
         user_stats['model_accuracy'] = stats.get('model_accuracy', 95.65)
@@ -1299,6 +1445,11 @@ def scan_audio():
             technical_details=tech_details
         )
         result['scan_id'] = saved_scan_id
+        result['trust_passport'] = tech_details.get('trust_passport')
+        result['evidence_timeline'] = build_evidence_timeline(result)
+        result['explainable_risk'] = evaluate_explainable_risk(result)
+        tech_details['evidence_timeline'] = result['evidence_timeline']
+        tech_details['explainable_risk'] = result['explainable_risk']
 
         user_stats = get_user_stats(user['id'])
         user_stats['model_accuracy'] = stats.get('model_accuracy', 95.65)
@@ -1383,6 +1534,11 @@ def scan_video():
             technical_details=tech_details
         )
         result['scan_id'] = saved_scan_id
+        result['trust_passport'] = tech_details.get('trust_passport')
+        result['evidence_timeline'] = build_evidence_timeline(result)
+        result['explainable_risk'] = evaluate_explainable_risk(result)
+        tech_details['evidence_timeline'] = result['evidence_timeline']
+        tech_details['explainable_risk'] = result['explainable_risk']
 
         user_stats = get_user_stats(user['id'])
         user_stats['model_accuracy'] = stats.get('model_accuracy', 95.65)
@@ -1478,6 +1634,15 @@ def scan_message():
         )
 
         analysis['scan_id'] = saved_scan_id
+        analysis['trust_passport'] = tech_details.get('trust_passport')
+        # Safe link inspector on extracted URLs
+        raw_links = analysis.get('quarantined_urls') or analysis.get('links') or []
+        analysis['inspected_links'] = [inspect_single_link(l.get('original_raw', '') if isinstance(l, dict) else str(l)) for l in raw_links]
+        analysis['evidence_timeline'] = build_evidence_timeline(analysis)
+        analysis['explainable_risk'] = evaluate_explainable_risk(analysis)
+        tech_details['evidence_timeline'] = analysis['evidence_timeline']
+        tech_details['explainable_risk'] = analysis['explainable_risk']
+        tech_details['inspected_links'] = analysis['inspected_links']
 
         # Fetch updated user-specific statistics
         user_stats = get_user_stats(user['id'])
@@ -1650,6 +1815,9 @@ def scan_file():
                 technical_details=tech_details
             )
             scan_res['scan_id'] = saved_scan_id
+            scan_res['trust_passport'] = tech_details.get('trust_passport')
+            scan_res['evidence_timeline'] = build_evidence_timeline(scan_res)
+            scan_res['explainable_risk'] = evaluate_explainable_risk(scan_res)
             scan_res['modality'] = 'document'
             scan_res['filename'] = filename
             scan_res['page_count'] = num_pages
@@ -1762,6 +1930,9 @@ def scan_file():
                     technical_details=tech_details
                 )
                 scan_res['scan_id'] = saved_scan_id
+                scan_res['trust_passport'] = tech_details.get('trust_passport')
+                scan_res['evidence_timeline'] = build_evidence_timeline(scan_res)
+                scan_res['explainable_risk'] = evaluate_explainable_risk(scan_res)
                 scan_res['modality'] = 'document'
                 scan_res['filename'] = filename
 

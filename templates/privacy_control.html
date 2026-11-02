@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="SecureSync Privacy Control Centre: Granular data retention management, in-memory processing guarantees, user-controlled deletion, and export archives.">
+    <title>SecureSync – Privacy Control Centre</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=5.1">
+    <script src="{{ url_for('static', filename='theme.js') }}?v=5.0"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        .privacy-page-wrap {
+            max-width: 1040px;
+            margin: 36px auto 80px;
+            padding: 0 24px;
+        }
+        .privacy-hero-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 32px 36px;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow-sm);
+        }
+        .privacy-hero-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            gap: 16px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 20px;
+            margin-bottom: 24px;
+        }
+        .privacy-hero-header h1 {
+            font-size: 1.85rem;
+            font-weight: 800;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            letter-spacing: -0.5px;
+        }
+        .privacy-shield-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            background: var(--primary-light);
+            color: var(--primary);
+        }
+        .disclosure-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .disclosure-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 18px 20px;
+        }
+        .disclosure-card h3 {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .disclosure-card p {
+            font-size: 0.84rem;
+            color: var(--text-secondary);
+            line-height: 1.6;
+            margin: 0;
+        }
+        .deletion-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 16px;
+            margin-top: 16px;
+        }
+        .deletion-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 18px 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .deletion-card h4 {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 6px;
+        }
+        .deletion-card p {
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+            margin-bottom: 14px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <header class="navbar">
+        <div class="nav-container">
+            <div class="brand">
+                <a href="{{ url_for('dashboard') }}" style="display:flex; align-items:center; gap:12px; text-decoration:none;">
+                    <div class="brand-icon">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                            <path d="M9 12l2 2 4-4"/>
+                        </svg>
+                    </div>
+                    <div class="brand-text">
+                        <span class="brand-title">SecureSync</span>
+                        <span class="brand-tag">Privacy Control Centre</span>
+                    </div>
+                </a>
+            </div>
+
+            <nav class="dashboard-nav-links">
+                <a href="{{ url_for('dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('account') }}">Profile</a>
+                <a href="{{ url_for('privacy_control') }}" class="active">Privacy Centre</a>
+                <a href="{{ url_for('verify_page') }}">Verify Report</a>
+            </nav>
+
+            <div class="nav-right">
+                <button type="button" class="theme-toggle-btn" id="theme-toggle-btn" title="Toggle theme" aria-label="Toggle theme">
+                    <svg class="sun-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle></svg>
+                    <svg class="moon-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                </button>
+                <a href="{{ url_for('logout') }}" class="btn-nav-logout">Logout</a>
+            </div>
+        </div>
+    </header>
+
+    <div class="privacy-page-wrap">
+        <!-- Flash Messages -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="auth-alert alert-{{ category }}" style="margin-bottom: 20px;">
+                        <span>{{ message }}</span>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <div class="privacy-hero-card">
+            <div class="privacy-hero-header">
+                <div>
+                    <h1>
+                        <span class="privacy-shield-icon">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
+                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                            </svg>
+                        </span>
+                        Privacy Control Centre
+                    </h1>
+                    <p style="color: var(--text-secondary); font-size: 0.92rem; margin-top: 4px; margin-bottom: 0;">
+                        User-governed data protection, transient processing disclosures, retention controls, and granular deletion rights.
+                    </p>
+                </div>
+                <div style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted);">
+                    Account: {{ current_user.username }} · {{ current_user.email }}
+                </div>
+            </div>
+
+            <!-- 1. Transparency & Data Collection Disclosures -->
+            <h2 style="font-size: 1.15rem; font-weight: 700; color: var(--text-primary); margin-bottom: 14px;">
+                1. Data Collection &amp; In-Memory Processing Disclosures
+            </h2>
+            <div class="disclosure-grid">
+                <div class="disclosure-card">
+                    <h3>
+                        <span style="color: #15803d;">✔</span> Zero Permanent Media Storage
+                    </h3>
+                    <p>
+                        Uploaded image files, audio recordings, and video clips are streamed strictly into volatile memory for real-time feature extraction and immediately destroyed via Python garbage collection. <strong>Files are never saved to disk or permanent storage buckets.</strong>
+                    </p>
+                </div>
+
+                <div class="disclosure-card">
+                    <h3>
+                        <span style="color: var(--primary);">🔒</span> Cryptographic Fingerprints Only
+                    </h3>
+                    <p>
+                        SecureSync retains only SHA-256 cryptographic hashes and structural telemetry (dimensions, entropy, sample rate) necessary for audit logging and Trust Passport digital signature verification.
+                    </p>
+                </div>
+
+                <div class="disclosure-card">
+                    <h3>
+                        <span style="color: var(--cyan);">🛡</span> Strict Multi-Tenant Isolation
+                    </h3>
+                    <p>
+                        Your scans, evidence timelines, and threat records are strictly tied to your account ID. No other user or analyst can view, modify, or delete your threat investigations.
+                    </p>
+                </div>
+            </div>
+
+            <!-- 2. Retention Lifecycle Management -->
+            <div style="border-top: 1px solid var(--border-color); padding-top: 24px; margin-top: 20px;">
+                <h2 style="font-size: 1.15rem; font-weight: 700; color: var(--text-primary); margin-bottom: 12px;">
+                    2. Scan History Retention &amp; Defensive Preferences
+                </h2>
+                <form action="{{ url_for('update_settings') }}" method="POST">
+                    <div class="toggle-switch-row" style="margin-bottom: 16px;">
+                        <div class="toggle-info">
+                            <h4 style="font-size: 0.9rem; margin-bottom: 3px;">Automated Data Retention Policy</h4>
+                            <p style="font-size: 0.8rem; margin: 0;">Specify how long scan history and audit telemetry are retained before automatic pruning.</p>
+                        </div>
+                        <div>
+                            <select name="retention_days" class="cyber-input" style="width: auto; padding: 6px 12px; font-size: 0.85rem;">
+                                <option value="30" {% if privacy_settings.get('retention_days') == 30 %}selected{% endif %}>30 Days</option>
+                                <option value="90" {% if privacy_settings.get('retention_days', 90) == 90 %}selected{% endif %}>90 Days (Recommended)</option>
+                                <option value="365" {% if privacy_settings.get('retention_days') == 365 %}selected{% endif %}>1 Year</option>
+                                <option value="0" {% if privacy_settings.get('retention_days') == 0 %}selected{% endif %}>Indefinite Retention</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="toggle-switch-row" style="margin-bottom: 16px;">
+                        <div class="toggle-info">
+                            <h4 style="font-size: 0.9rem; margin-bottom: 3px;">Zero-Trust Link Quarantine (Auto-Defanging)</h4>
+                            <p style="font-size: 0.8rem; margin: 0;">Rewrite all detected URLs to <code>hxxp://domain[.]tld</code> to neutralize accidental execution.</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" name="auto_quarantine_links" {% if privacy_settings.get('auto_quarantine_links', True) %}checked{% endif %}>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="toggle-switch-row" style="margin-bottom: 20px;">
+                        <div class="toggle-info">
+                            <h4 style="font-size: 0.9rem; margin-bottom: 3px;">Forensic Metadata Sanitization</h4>
+                            <p style="font-size: 0.8rem; margin: 0;">Strip sensitive GPS coordinates and camera serial numbers before recording forensic audit details.</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" name="sanitize_metadata" {% if privacy_settings.get('sanitize_metadata', True) %}checked{% endif %}>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <button type="submit" class="btn-primary" style="padding: 8px 20px; font-size: 0.85rem;">Save Retention Preferences</button>
+                </form>
+            </div>
+
+            <!-- 3. Granular Deletion Controls -->
+            <div style="border-top: 1px solid var(--border-color); padding-top: 24px; margin-top: 28px;">
+                <h2 style="font-size: 1.15rem; font-weight: 700; color: var(--text-primary); margin-bottom: 8px;">
+                    3. Granular User-Controlled Deletion (Right to Erasure)
+                </h2>
+                <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 16px;">
+                    You have total ownership over your forensic records. You can delete individual scans, purge records by modality, or execute complete account erasure.
+                </p>
+
+                <div class="deletion-grid">
+                    <!-- Purge by Modality -->
+                    <div class="deletion-card">
+                        <div>
+                            <h4>Delete Scans by Modality</h4>
+                            <p>Remove past investigations for one specific content engine without affecting other modalities.</p>
+                            <form action="{{ url_for('delete_modality_history') }}" method="POST" onsubmit="return confirm('Purge historical records for this modality? This action is permanent.');">
+                                <select name="modality" class="cyber-input" style="width: 100%; margin-bottom: 12px; font-size: 0.82rem; padding: 6px 10px;">
+                                    <option value="text">📝 Text / Message Scans</option>
+                                    <option value="image">🖼️ Image Forensics Scans</option>
+                                    <option value="audio">🎙️ Audio Forensics Scans</option>
+                                    <option value="video">🎥 Video Forensics Scans</option>
+                                    <option value="document">📄 Document / Chat Scans</option>
+                                </select>
+                                <button type="submit" class="btn-secondary" style="width: 100%; font-size: 0.8rem; padding: 7px; color: var(--red-threat); border-color: rgba(197,34,31,0.3);">
+                                    Purge Selected Modality
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Wipe All Scan History -->
+                    <div class="deletion-card">
+                        <div>
+                            <h4>Purge All Scan History</h4>
+                            <p>Permanently wipe all past scan reports, indicators, and evidence timelines while keeping your user credentials active.</p>
+                        </div>
+                        <form action="{{ url_for('clear_history') }}" method="POST" onsubmit="return confirm('Permanently wipe ALL scan history? Your account will remain active, but past threat reports cannot be recovered.');">
+                            <button type="submit" class="btn-secondary" style="width: 100%; font-size: 0.8rem; padding: 8px; color: var(--red-threat); border-color: rgba(197,34,31,0.4);">
+                                Wipe All My History
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Export Complete Archive -->
+                    <div class="deletion-card">
+                        <div>
+                            <h4>Data Portability Archive (JSON)</h4>
+                            <p>Download a machine-readable JSON archive of your profile, privacy settings, and complete forensic audit history.</p>
+                        </div>
+                        <a href="{{ url_for('export_data') }}" class="btn-primary" style="text-align: center; font-size: 0.82rem; padding: 8px; text-decoration: none;">
+                            Export All My Data (JSON)
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Danger Zone: Permanent Account Deletion -->
+                <div style="margin-top: 24px; padding: 18px 20px; background: rgba(197,34,31,0.05); border: 1px solid rgba(197,34,31,0.3); border-radius: var(--radius-md); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+                    <div>
+                        <strong style="color: var(--red-threat); font-size: 0.95rem;">Permanent Account Erasure</strong>
+                        <p style="font-size: 0.82rem; color: var(--text-secondary); margin: 4px 0 0;">
+                            Permanently delete your login credentials, user ID, and all associated threat records. This action cannot be reversed.
+                        </p>
+                    </div>
+                    <form action="{{ url_for('delete_account') }}" method="POST" onsubmit="return confirm('DANGER: This will permanently delete your account, credentials, and all threat records forever. Are you sure?');">
+                        <button type="submit" class="btn-primary" style="background: var(--red-threat); border-color: var(--red-threat); color: #fff; font-size: 0.85rem; padding: 8px 18px;">
+                            Delete Account Permanently
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- College Evaluation Credits Footer -->
+    {% include 'footer.html' %}
+</body>
+</html>
+

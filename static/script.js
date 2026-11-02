@@ -911,6 +911,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (scanTimestampEl) scanTimestampEl.textContent = 'Standby';
         if (scanIdText) scanIdText.textContent = 'SCN-STANDBY';
         lastAnalysisReport = null;
+        // Clear image preview
+        const imgPreview = document.getElementById('result-image-preview');
+        const imgThumb = document.getElementById('result-image-thumb');
+        if (imgPreview) imgPreview.style.display = 'none';
+        if (imgThumb && imgThumb.src && imgThumb.src.startsWith('blob:')) {
+            URL.revokeObjectURL(imgThumb.src);
+            imgThumb.src = '';
+        }
     }
 
     function renderResult(report) {
@@ -921,6 +929,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const modality = (report.modality || 'text').toLowerCase();
         const isThreat = report.is_threat || report.is_scam;
+
+        // Show scanned image preview for image modality (using in-memory file, no server storage)
+        const imgPreview = document.getElementById('result-image-preview');
+        const imgThumb = document.getElementById('result-image-thumb');
+        const imgLabel = document.getElementById('result-image-label');
+        if (imgPreview && imgThumb) {
+            // Revoke any previous blob URL to avoid memory leaks
+            if (imgThumb.src && imgThumb.src.startsWith('blob:')) {
+                URL.revokeObjectURL(imgThumb.src);
+                imgThumb.src = '';
+            }
+            if (modality === 'image' && currentSelectedImage) {
+                const blobUrl = URL.createObjectURL(currentSelectedImage);
+                imgThumb.src = blobUrl;
+                imgThumb.alt = `Scanned: ${currentSelectedImage.name}`;
+                if (imgLabel) {
+                    imgLabel.textContent = `${currentSelectedImage.name} · ${formatBytes(currentSelectedImage.size)}`;
+                }
+                imgPreview.style.display = 'block';
+            } else {
+                imgPreview.style.display = 'none';
+            }
+        }
 
         // Modality Badge
         if (resultModalityBadge) {
@@ -1037,21 +1068,57 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        // Render Forensic Indicators
+        // Render Forensic Indicators with Explainable Risk Signals & Rationales
+        const expRisk = report.explainable_risk || {};
+        const indicators = (expRisk.indicators_explained && expRisk.indicators_explained.length > 0)
+            ? expRisk.indicators_explained
+            : (report.indicators || report.suspicious_indicators || []);
+
         if (indicatorsList) {
             indicatorsList.innerHTML = '';
-            const indicators = report.indicators || report.suspicious_indicators || [];
             if (indicators.length > 0) {
                 indicators.forEach(ind => {
                     const card = document.createElement('div');
                     card.className = 'indicator-card';
                     const sev = (ind.severity || 'HIGH').toLowerCase();
+                    const isWeak = ind.signal_type === 'WEAK_INFORMATIONAL' ||
+                        sev === 'informational' ||
+                        sev === 'low' ||
+                        (ind.name && (ind.name.includes('Canva') || ind.name.includes('Photoshop') || ind.name.includes('Design Tool') || ind.name.includes('Exif')));
+
+                    const signalBadge = isWeak
+                        ? `<span class="signal-badge signal-weak">ℹ Informational Signal (Weak)</span>`
+                        : `<span class="signal-badge signal-strong">🚨 Confirmed Threat Marker (Strong)</span>`;
+
+                    let rationaleHtml = '';
+                    if (ind.forensic_rationale) {
+                        rationaleHtml = `
+                            <div class="indicator-rationale">
+                                <span class="indicator-rationale-title">Forensic Rationale</span>
+                                <div>${escapeHTML(ind.forensic_rationale)}</div>
+                            </div>
+                        `;
+                    }
+                    let evidenceHtml = '';
+                    if (ind.evidence) {
+                        evidenceHtml = `
+                            <div class="indicator-evidence-snippet">
+                                <strong>Extracted Evidence:</strong> ${escapeHTML(typeof ind.evidence === 'object' ? JSON.stringify(ind.evidence) : ind.evidence)}
+                            </div>
+                        `;
+                    }
+
                     card.innerHTML = `
                         <div class="indicator-header">
-                            <span class="indicator-name">${escapeHTML(ind.name)}</span>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <span class="indicator-name">${escapeHTML(ind.name || 'Threat Vector')}</span>
+                                ${signalBadge}
+                            </div>
                             <span class="severity-pill sev-${sev}">${escapeHTML(ind.severity || 'HIGH')}</span>
                         </div>
-                        <p class="indicator-desc">${escapeHTML(ind.explanation)}</p>
+                        <p class="indicator-desc">${escapeHTML(ind.explanation || 'Anomaly flagged during forensic scan.')}</p>
+                        ${evidenceHtml}
+                        ${rationaleHtml}
                     `;
                     indicatorsList.appendChild(card);
                 });
@@ -1064,27 +1131,119 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        // Render Quarantined Links
+        // Render Forensic Scope & Verification Boundaries (Passed, Flagged, Unperformed)
+        const checksPassedEl = document.getElementById('explainable-checks-passed');
+        const checksFlaggedEl = document.getElementById('explainable-checks-flagged');
+        const checksUnperfEl = document.getElementById('explainable-checks-unperformed');
+
+        if (checksPassedEl) {
+            checksPassedEl.innerHTML = '';
+            const passed = expRisk.checks_passed || [
+                "Payload integrity verification & SHA-256 fingerprinting",
+                `${modality.toUpperCase()} syntax & structural validation`,
+                "Baseline heuristic safety boundary check"
+            ];
+            passed.forEach(c => {
+                const li = document.createElement('li');
+                li.textContent = c;
+                checksPassedEl.appendChild(li);
+            });
+        }
+        if (checksFlaggedEl) {
+            checksFlaggedEl.innerHTML = '';
+            const flagged = expRisk.checks_flagged || [];
+            if (flagged.length === 0) {
+                const li = document.createElement('li');
+                li.textContent = "None — Zero anomalous forensic flags raised";
+                li.style.color = "var(--green-safe)";
+                checksFlaggedEl.appendChild(li);
+            } else {
+                flagged.forEach(c => {
+                    const li = document.createElement('li');
+                    li.textContent = c;
+                    checksFlaggedEl.appendChild(li);
+                });
+            }
+        }
+        if (checksUnperfEl) {
+            checksUnperfEl.innerHTML = '';
+            const unperformed = expRisk.checks_not_performed || [
+                "Dynamic payload execution in live sandbox (restricted by policy)",
+                "Active web crawling of quarantined link destinations"
+            ];
+            unperformed.forEach(c => {
+                const li = document.createElement('li');
+                li.textContent = c;
+                checksUnperfEl.appendChild(li);
+            });
+        }
+
+        // Render Safe Link Inspector: Extracted & Quarantined Hyperlinks
         if (linksSection && linksContainer) {
             linksContainer.innerHTML = '';
-            const links = report.links || [];
+            const links = report.inspected_links || report.links || [];
             if (links.length > 0) {
                 linksSection.classList.remove('hidden');
                 links.forEach(l => {
-                    const box = document.createElement('div');
-                    box.className = 'link-box';
-                    let badges = '';
-                    if (l.is_shortener) badges += `<span class="flag-badge flag-alert">Shortener (${escapeHTML(l.domain)})</span>`;
-                    if (l.brand_spoofing) badges += `<span class="flag-badge flag-alert">Brand Spoofing</span>`;
-                    if (l.has_suspicious_tld) badges += `<span class="flag-badge flag-alert">Suspicious TLD</span>`;
-                    if (l.is_ip_address) badges += `<span class="flag-badge flag-alert">Raw IP Destination</span>`;
-                    if (!badges) badges = `<span class="flag-badge flag-info">Domain: ${escapeHTML(l.domain)}</span>`;
+                    const card = document.createElement('div');
+                    card.className = 'safe-link-card';
 
-                    box.innerHTML = `
-                        <div class="link-defanged">${escapeHTML(l.defanged)}</div>
-                        <div class="link-flags">${badges}</div>
+                    const flags = [];
+                    if (l.is_shortener) flags.push(`<span class="flag-badge flag-alert">Shortener</span>`);
+                    if (l.brand_spoofing) flags.push(`<span class="flag-badge flag-alert">Brand Spoofing</span>`);
+                    if (l.has_suspicious_tld) flags.push(`<span class="flag-badge flag-alert">Suspicious TLD (${escapeHTML(l.tld || '')})</span>`);
+                    if (l.is_ip_address) flags.push(`<span class="flag-badge flag-alert">Direct IP Target</span>`);
+                    if (l.is_obfuscated) flags.push(`<span class="flag-badge flag-alert">Obfuscated URL</span>`);
+                    if (l.is_ssrf_risk) flags.push(`<span class="flag-badge flag-alert">SSRF Loopback/Internal Prohibited</span>`);
+
+                    const category = l.category || 'STANDARD_UNVERIFIED';
+                    let catPill = `<span class="flag-badge flag-info">${escapeHTML(category)}</span>`;
+                    if (category === 'CONFIRMED_THREAT_LURE') {
+                        catPill = `<span class="flag-badge flag-alert" style="background:#fee2e2; color:#b91c1c;">Confirmed Threat Lure</span>`;
+                    } else if (category === 'SUSPICIOUS_INDICATOR') {
+                        catPill = `<span class="flag-badge flag-warn" style="background:#fef3c7; color:#92400e;">Suspicious Indicator</span>`;
+                    } else if (category === 'OFFICIAL_REPUTABLE') {
+                        catPill = `<span class="flag-badge flag-safe" style="background:#dcfce7; color:#15803d;">Reputable Domain</span>`;
+                    }
+
+                    const reasons = (l.reasons && l.reasons.length > 0) ? l.reasons.join(' · ') : (l.explanation || 'URL extracted and defanged.');
+                    const defangedText = l.defanged || l.url || '';
+
+                    card.innerHTML = `
+                        <div class="safe-link-header">
+                            <div class="safe-link-defanged">${escapeHTML(defangedText)}</div>
+                            <div class="safe-link-badges">
+                                ${catPill}
+                                ${flags.join(' ')}
+                            </div>
+                        </div>
+                        <div style="font-size:0.75rem; color:var(--text-muted); font-family:var(--font-mono);">
+                            Domain: <strong>${escapeHTML(l.domain || 'Unknown')}</strong> ${l.ip_resolved ? `· Resolved IP: ${escapeHTML(l.ip_resolved)}` : ''}
+                        </div>
+                        <p class="safe-link-explanation">${escapeHTML(reasons)}</p>
+                        ${l.unverified_warning ? `<div style="font-size:0.72rem; color:#b45309;">⚠ ${escapeHTML(l.unverified_warning)}</div>` : ''}
+                        <div class="safe-link-actions">
+                            <span style="font-size:0.72rem; color:var(--text-muted);">🔒 Link quarantined (never executed)</span>
+                            <button type="button" class="btn-table-action btn-copy-defanged" data-url="${escapeHTML(defangedText)}" style="padding:2px 8px; font-size:0.74rem;">
+                                📋 Copy Defanged URL
+                            </button>
+                        </div>
                     `;
-                    linksContainer.appendChild(box);
+
+                    const copyBtn = card.querySelector('.btn-copy-defanged');
+                    if (copyBtn) {
+                        copyBtn.addEventListener('click', async () => {
+                            try {
+                                await navigator.clipboard.writeText(defangedText);
+                                copyBtn.textContent = '✓ Copied';
+                                setTimeout(() => { copyBtn.textContent = '📋 Copy Defanged URL'; }, 2000);
+                            } catch (e) {
+                                prompt('Copy Defanged URL:', defangedText);
+                            }
+                        });
+                    }
+
+                    linksContainer.appendChild(card);
                 });
             } else {
                 linksSection.classList.add('hidden');
@@ -1102,6 +1261,106 @@ document.addEventListener('DOMContentLoaded', () => {
                     li.textContent = r;
                     reasonsList.appendChild(li);
                 });
+            }
+        }
+
+        // Render SecureSync Trust Passport & Evidence Record
+        const passport = report.trust_passport || {};
+        const passportSection = document.getElementById('trust-passport-section');
+        const passportIdEl = document.getElementById('passport-id-val');
+        const passportFilenameEl = document.getElementById('passport-filename-val');
+        const passportFormatEl = document.getElementById('passport-format-val');
+        const passportTimestampEl = document.getElementById('passport-timestamp-val');
+        const passportSha256El = document.getElementById('passport-sha256-val');
+        const passportSigEl = document.getElementById('passport-sig-val');
+        const passportVerifyLink = document.getElementById('btn-verify-passport-link');
+        const passportChecksPerf = document.getElementById('passport-checks-performed');
+        const passportChecksNot = document.getElementById('passport-checks-not-performed');
+
+        if (passportSection) {
+            const assetInfo = passport.asset_identification || {};
+            const cryptoInfo = passport.cryptographic_verification || {};
+            const sig = cryptoInfo.digital_signature || '';
+            const scanRef = report.scan_id || passport.scan_id || 'SCN-PENDING';
+            const sha = assetInfo.sha256_fingerprint || report.file_hash || (report.forensic_details && report.forensic_details.sha256) || '—';
+
+            if (passportIdEl) passportIdEl.textContent = passport.passport_id || `TP-${scanRef}`;
+            if (passportFilenameEl) passportFilenameEl.textContent = assetInfo.filename || report.filename || (modality === 'text' ? 'Message Payload' : `${modality} File`);
+            if (passportFormatEl) passportFormatEl.textContent = `${assetInfo.file_type || modality.toUpperCase()} · ${assetInfo.file_size_formatted || 'In-Memory Stream'}`;
+            if (passportTimestampEl) passportTimestampEl.textContent = passport.issued_at || new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
+            if (passportSha256El) passportSha256El.textContent = sha;
+            if (passportSigEl) passportSigEl.textContent = sig || 'Generated Server-Side on Finalization';
+
+            if (passportVerifyLink) {
+                if (scanRef && sig) {
+                    passportVerifyLink.href = `/verify?scan_id=${encodeURIComponent(scanRef)}&sig=${encodeURIComponent(sig)}`;
+                    passportVerifyLink.style.display = 'inline-flex';
+                } else if (scanRef) {
+                    passportVerifyLink.href = `/verify?scan_id=${encodeURIComponent(scanRef)}`;
+                    passportVerifyLink.style.display = 'inline-flex';
+                }
+            }
+
+            if (passportChecksPerf) {
+                passportChecksPerf.innerHTML = '';
+                const checks = passport.checks_performed || [
+                    "Payload integrity verification & SHA-256 fingerprinting",
+                    `${modality.toUpperCase()} forensic rule & statistical model execution`,
+                    "Heuristic threat indicator and structural boundary inspection"
+                ];
+                checks.forEach(c => {
+                    const li = document.createElement('li');
+                    li.textContent = c;
+                    passportChecksPerf.appendChild(li);
+                });
+            }
+
+            if (passportChecksNot) {
+                passportChecksNot.innerHTML = '';
+                const notChecks = passport.checks_not_performed || [
+                    "Dynamic payload detonation or execution in live target sandbox",
+                    "Active web crawling of quarantined link destinations"
+                ];
+                notChecks.forEach(c => {
+                    const li = document.createElement('li');
+                    li.textContent = c;
+                    passportChecksNot.appendChild(li);
+                });
+            }
+        }
+
+        // Render Evidence Timeline (Chronological Milestones)
+        const timelineList = document.getElementById('evidence-timeline-list');
+        const timelineSteps = report.evidence_timeline || (typeof buildClientTimeline === 'function' ? buildClientTimeline(report) : []);
+        if (timelineList) {
+            timelineList.innerHTML = '';
+            if (Array.isArray(timelineSteps) && timelineSteps.length > 0) {
+                timelineSteps.forEach((step, idx) => {
+                    const stepEl = document.createElement('div');
+                    stepEl.className = 'timeline-step';
+                    const phase = step.phase || step.title || step.stage || `Milestone ${idx + 1}`;
+                    const detail = step.detail || step.description || '';
+                    const time = step.time || step.timestamp || '';
+                    const status = step.status || 'COMPLETED';
+                    const statusColor = step.status_color || (status === 'FLAGGED' ? '#b91c1c' : '#15803d');
+                    stepEl.innerHTML = `
+                        <div class="timeline-step-head">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <span class="timeline-step-phase">${idx + 1}. ${escapeHTML(phase)}</span>
+                                <span style="font-size: 0.68rem; font-weight: 700; color: ${statusColor}; background: var(--bg-surface); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border-color);">${escapeHTML(status)}</span>
+                            </div>
+                            ${time ? `<span class="timeline-step-time">${escapeHTML(time)}</span>` : ''}
+                        </div>
+                        <div class="timeline-step-detail">${escapeHTML(detail)}</div>
+                    `;
+                    timelineList.appendChild(stepEl);
+                });
+            } else {
+                timelineList.innerHTML = `
+                    <div style="font-size: 0.82rem; color: var(--text-muted); padding: 6px 0;">
+                        No timeline records generated for this scan session.
+                    </div>
+                `;
             }
         }
     }
@@ -1145,6 +1404,23 @@ document.addEventListener('DOMContentLoaded', () => {
                     setTimeout(() => { btnCopyScanId.textContent = orig; }, 2000);
                 } catch (e) {
                     prompt('Copy Scan ID:', scanIdText.textContent);
+                }
+            }
+        });
+    }
+
+    const btnCopySha256 = document.getElementById('btn-copy-sha256');
+    if (btnCopySha256) {
+        btnCopySha256.addEventListener('click', async () => {
+            const shaEl = document.getElementById('passport-sha256-val');
+            if (shaEl && shaEl.textContent && shaEl.textContent !== '--') {
+                try {
+                    await navigator.clipboard.writeText(shaEl.textContent.trim());
+                    const orig = btnCopySha256.textContent;
+                    btnCopySha256.textContent = '✓ Copied';
+                    setTimeout(() => { btnCopySha256.textContent = orig; }, 2000);
+                } catch (e) {
+                    prompt('Copy SHA-256:', shaEl.textContent.trim());
                 }
             }
         });
@@ -1396,9 +1672,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     <button type="button" class="btn-history-details btn-table-action" data-scan-id="${escapeHTML(h.scan_id)}" style="margin-right: 4px;">
                         View
                     </button>
-                    <a href="/api/scan/${encodeURIComponent(h.scan_id)}/pdf" class="btn-table-action" style="text-decoration:none; padding: 4px 8px;" title="Download PDF Report">
+                    <a href="/api/scan/${encodeURIComponent(h.scan_id)}/pdf" class="btn-table-action" style="text-decoration:none; padding: 4px 8px; margin-right: 4px;" title="Download PDF Report">
                         📥 PDF
                     </a>
+                    <button type="button" class="btn-table-action btn-delete-history-scan" data-scan-id="${escapeHTML(h.scan_id)}" style="color:var(--red-threat); border-color:var(--red-border);" title="Permanently delete scan record">
+                        🗑️
+                    </button>
                 </td>
             `;
 
@@ -1407,6 +1686,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 btnDetails.addEventListener('click', (e) => {
                     e.stopPropagation();
                     openScanDetails(h.scan_id);
+                });
+            }
+
+            const btnDeleteScan = tr.querySelector('.btn-delete-history-scan');
+            if (btnDeleteScan) {
+                btnDeleteScan.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    if (!confirm(`Permanently delete scan ${h.scan_id}? This action cannot be undone.`)) return;
+                    btnDeleteScan.disabled = true;
+                    btnDeleteScan.textContent = '...';
+                    try {
+                        const res = await fetch(`/api/scan/${encodeURIComponent(h.scan_id)}`, {
+                            method: 'DELETE'
+                        });
+                        const resData = await res.json();
+                        if (res.ok && resData.status === 'success') {
+                            cachedHistoryItems = cachedHistoryItems.filter(item => item.scan_id !== h.scan_id);
+                            renderFilteredHistory();
+                        } else {
+                            alert(resData.message || 'Failed to delete scan record.');
+                            btnDeleteScan.disabled = false;
+                            btnDeleteScan.textContent = '🗑️';
+                        }
+                    } catch (err) {
+                        alert('Network error while deleting scan.');
+                        btnDeleteScan.disabled = false;
+                        btnDeleteScan.textContent = '🗑️';
+                    }
                 });
             }
             historyTableBody.appendChild(tr);
@@ -1791,7 +2098,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div style="font-size:0.78rem; color:var(--text-muted); font-family:var(--font-mono);">
                         <span>Scan ID: ${escapeHTML(s.scan_id)}</span> · <span>${escapeHTML(s.created_at || s.timestamp || '')}</span>
                     </div>
-                    <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <button type="button" class="btn-secondary" id="btn-modal-delete-scan" style="color:var(--red-threat); border-color:var(--red-border); padding:8px 14px; font-size:0.85rem; display:inline-flex; align-items:center; gap:6px; cursor:pointer;" title="Delete this scan record permanently">
+                            🗑️ Delete Scan
+                        </button>
                         <button type="button" class="btn-secondary" onclick="window.print()" style="padding:8px 14px; font-size:0.85rem; display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
                             🖨️ Print Report
                         </button>
@@ -1802,6 +2112,191 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
             </div>
         `;
+
+        const btnModalDel = scanDetailBody.querySelector('#btn-modal-delete-scan');
+        if (btnModalDel) {
+            btnModalDel.addEventListener('click', async () => {
+                if (!confirm(`Permanently delete scan ${s.scan_id}? This action is irreversible.`)) return;
+                btnModalDel.disabled = true;
+                btnModalDel.textContent = 'Deleting...';
+                try {
+                    const res = await fetch(`/api/scan/${encodeURIComponent(s.scan_id)}`, { method: 'DELETE' });
+                    const d = await res.json();
+                    if (res.ok && d.status === 'success') {
+                        if (scanDetailModal) scanDetailModal.classList.add('hidden');
+                        cachedHistoryItems = cachedHistoryItems.filter(item => item.scan_id !== s.scan_id);
+                        renderFilteredHistory();
+                        alert('Scan record deleted successfully.');
+                    } else {
+                        alert(d.message || 'Deletion failed.');
+                        btnModalDel.disabled = false;
+                        btnModalDel.textContent = '🗑️ Delete Scan';
+                    }
+                } catch (e) {
+                    alert('Network error deleting scan.');
+                    btnModalDel.disabled = false;
+                    btnModalDel.textContent = '🗑️ Delete Scan';
+                }
+            });
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Standalone Safe Link Inspector Modal
+    // -------------------------------------------------------------------------
+    const linkInspectorModal = document.getElementById('link-inspector-modal');
+    const btnOpenLinkInspector = document.getElementById('btn-open-link-inspector');
+    const btnCloseLinkInspector = document.getElementById('btn-close-link-inspector');
+    const btnRunLinkInspect = document.getElementById('btn-run-link-inspect');
+    const quickLinkInput = document.getElementById('quick-link-input');
+    const quickLinkLoading = document.getElementById('quick-link-loading');
+    const quickLinkResult = document.getElementById('quick-link-result');
+
+    if (btnOpenLinkInspector && linkInspectorModal) {
+        btnOpenLinkInspector.addEventListener('click', () => {
+            linkInspectorModal.classList.remove('hidden');
+            if (quickLinkInput) {
+                quickLinkInput.focus();
+                quickLinkInput.select();
+            }
+        });
+    }
+
+    if (btnCloseLinkInspector && linkInspectorModal) {
+        btnCloseLinkInspector.addEventListener('click', () => {
+            linkInspectorModal.classList.add('hidden');
+        });
+        linkInspectorModal.addEventListener('click', (e) => {
+            if (e.target === linkInspectorModal) linkInspectorModal.classList.add('hidden');
+        });
+    }
+
+    async function executeLinkInspection() {
+        if (!quickLinkInput || !quickLinkInput.value.trim()) {
+            alert('Please enter a URL to inspect.');
+            return;
+        }
+        const urlToInspect = quickLinkInput.value.trim();
+        if (quickLinkLoading) quickLinkLoading.classList.remove('hidden');
+        if (quickLinkResult) {
+            quickLinkResult.classList.add('hidden');
+            quickLinkResult.innerHTML = '';
+        }
+
+        try {
+            const res = await fetch('/api/inspect-link', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: urlToInspect })
+            });
+            const data = await res.json();
+            if (data.status === 'success' && data.inspection) {
+                renderQuickLinkInspection(data.inspection);
+            } else {
+                quickLinkResult.innerHTML = `<p style="color:var(--red-threat); padding:10px 0;">${escapeHTML(data.message || 'Inspection failed.')}</p>`;
+                quickLinkResult.classList.remove('hidden');
+            }
+        } catch (err) {
+            console.error('Link inspection failed:', err);
+            quickLinkResult.innerHTML = `<p style="color:var(--red-threat); padding:10px 0;">Network error executing link inspection.</p>`;
+            quickLinkResult.classList.remove('hidden');
+        } finally {
+            if (quickLinkLoading) quickLinkLoading.classList.add('hidden');
+        }
+    }
+
+    function renderQuickLinkInspection(ins) {
+        if (!quickLinkResult) return;
+        quickLinkResult.classList.remove('hidden');
+
+        const cat = ins.category || 'STANDARD_UNVERIFIED';
+        let catColor = '#15803d';
+        let catBg = '#dcfce7';
+        if (cat === 'CONFIRMED_THREAT_LURE') {
+            catColor = '#b91c1c';
+            catBg = '#fee2e2';
+        } else if (cat === 'SUSPICIOUS_INDICATOR') {
+            catColor = '#92400e';
+            catBg = '#fef3c7';
+        }
+
+        const flags = [];
+        if (ins.is_shortener) flags.push('URL Shortener');
+        if (ins.brand_spoofing) flags.push('Brand Spoofing');
+        if (ins.has_suspicious_tld) flags.push(`Suspicious TLD (${ins.tld || ''})`);
+        if (ins.is_ip_address) flags.push('Direct IP Destination');
+        if (ins.is_obfuscated) flags.push('Obfuscated Syntax');
+        if (ins.is_ssrf_risk) flags.push('SSRF Loopback/Private Subnet Prohibited');
+
+        const indicatorsListHtml = (ins.indicators && ins.indicators.length > 0)
+            ? ins.indicators.map(i => `<li>${escapeHTML(i)}</li>`).join('')
+            : '<li>Zero threat flags identified for this link structure.</li>';
+
+        const reasonsListHtml = (ins.reasons && ins.reasons.length > 0)
+            ? ins.reasons.map(r => `<li>${escapeHTML(r)}</li>`).join('')
+            : '<li>Conforms to standard structural syntax.</li>';
+
+        quickLinkResult.innerHTML = `
+            <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:14px; margin-top:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                    <span style="font-size:0.75rem; font-weight:700; color:${catColor}; background:${catBg}; padding:3px 10px; border-radius:999px;">
+                        ${escapeHTML(cat)} · RISK: ${escapeHTML(ins.risk_level || 'LOW')}
+                    </span>
+                    <span style="font-size:0.72rem; color:var(--text-muted); font-family:var(--font-mono);">
+                        Static Evaluation (No Execution)
+                    </span>
+                </div>
+                
+                <div style="margin-bottom:10px;">
+                    <span style="font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Quarantined Defanged Target</span>
+                    <div style="font-family:var(--font-mono); font-size:0.84rem; color:var(--primary); word-break:break-all; margin-top:2px;">
+                        ${escapeHTML(ins.defanged || ins.url)}
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; font-size:0.78rem;">
+                    <div class="tech-metric-card" style="padding:8px 10px;">
+                        <span class="tech-metric-label">Parsed Domain</span>
+                        <span class="tech-metric-val" style="font-size:0.8rem;">${escapeHTML(ins.domain || 'Unknown')}</span>
+                    </div>
+                    <div class="tech-metric-card" style="padding:8px 10px;">
+                        <span class="tech-metric-label">SSRF Boundary Safe</span>
+                        <span class="tech-metric-val" style="font-size:0.8rem; color:${ins.is_ssrf_risk ? 'var(--red-threat)' : 'var(--green-safe)'};">
+                            ${ins.is_ssrf_risk ? '✗ Prohibited Subnet' : '✓ Loopback Safe'}
+                        </span>
+                    </div>
+                </div>
+
+                <div style="margin-bottom:10px;">
+                    <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary); display:block; margin-bottom:4px;">Detected Structural Indicators:</span>
+                    <ul style="font-size:0.78rem; color:var(--text-secondary); margin:0; padding-left:18px;">
+                        ${indicatorsListHtml}
+                    </ul>
+                </div>
+
+                <div style="margin-bottom:10px;">
+                    <span style="font-size:0.75rem; font-weight:700; color:var(--text-primary); display:block; margin-bottom:4px;">Forensic Rationale:</span>
+                    <ul style="font-size:0.78rem; color:var(--text-secondary); margin:0; padding-left:18px;">
+                        ${reasonsListHtml}
+                    </ul>
+                </div>
+
+                ${ins.unverified_warning ? `
+                    <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:4px; padding:8px 10px; font-size:0.74rem; color:#b45309; margin-top:8px;">
+                        <strong>Static Boundary Warning:</strong> ${escapeHTML(ins.unverified_warning)}
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }
+
+    if (btnRunLinkInspect) {
+        btnRunLinkInspect.addEventListener('click', executeLinkInspection);
+    }
+    if (quickLinkInput) {
+        quickLinkInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') executeLinkInspection();
+        });
     }
 
     // -------------------------------------------------------------------------

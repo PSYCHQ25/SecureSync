@@ -5,7 +5,7 @@ Script: test_large_uploads.py
 Description: Validates 100 MB maximum file upload support, boundary conditions
              (below, at, and above the 100 MB limit), memory safety, decompression
              bomb defenses, unsafe filenames, and end-to-end pipeline verification
-             across every supported format (Image, Audio, Video, PDF/Document).
+             across the four supported engines (Text, Image, Audio, Video).
 =============================================================================
 """
 
@@ -179,10 +179,10 @@ class TestUploadSizeLimitsAndFormats(unittest.TestCase):
         self.assertEqual(res_avi.status_code, 200)
 
     # =========================================================================
-    # 4. Document Format Tests (PDF, CSV, TXT)
+    # 4. Text Batch Format Tests (CSV, TXT)
     # =========================================================================
-    def test_document_formats_scan_file(self):
-        """Verifies PDF, CSV, and WhatsApp TXT via /api/scan-file."""
+    def test_text_batch_formats_scan_file(self):
+        """Verifies CSV and WhatsApp TXT via /api/scan-file for Text engine."""
         # 1. Plain text / WhatsApp chat export
         txt_content = b"[12/10/2026, 10:00:00] Alice: Hello team\n[12/10/2026, 10:01:00] Bob: Check this link: http://legit.example.com"
         res_txt = self.client.post("/api/scan-file", data={
@@ -196,14 +196,6 @@ class TestUploadSizeLimitsAndFormats(unittest.TestCase):
             "file": (io.BytesIO(csv_content), "records.csv")
         }, content_type="multipart/form-data")
         self.assertEqual(res_csv.status_code, 200)
-
-        # 3. PDF
-        pdf_header = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\nxref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000056 00000 n \ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n111\n%%EOF"
-        res_pdf = self.client.post("/api/scan-file", data={
-            "file": (io.BytesIO(pdf_header), "doc.pdf")
-        }, content_type="multipart/form-data")
-        self.assertEqual(res_pdf.status_code, 200)
-        self.assertEqual(res_pdf.get_json()["modality"], "document")
 
     # =========================================================================
     # 5. Boundary Condition Tests: Below, At, and Above 100 MB Limit
@@ -255,12 +247,12 @@ class TestUploadSizeLimitsAndFormats(unittest.TestCase):
         self.assertFalse(valid_vid)
         self.assertIn("exceeds maximum permitted size of 100 MB", err_vid)
 
-        # Document endpoint
-        res_doc = self.client.post("/api/scan-file", data={
-            "file": (io.BytesIO(b"%PDF-1.4\n" + b"\x00" * oversized), "huge.pdf")
+        # Text batch endpoint (/api/scan-file)
+        res_txt = self.client.post("/api/scan-file", data={
+            "file": (io.BytesIO(b"Urgent scam test\n" * ((oversized // 17) + 1)), "huge.txt")
         }, content_type="multipart/form-data")
-        self.assertEqual(res_doc.status_code, 400)
-        self.assertIn("exceeds maximum size limit (100 MB)", res_doc.get_json()["message"])
+        self.assertEqual(res_txt.status_code, 400)
+        self.assertIn("exceeds maximum size limit (100 MB)", res_txt.get_json()["message"])
 
     # =========================================================================
     # 6. Security Defense Tests: Bombs, Traversal, Corruptions
@@ -289,29 +281,6 @@ class TestUploadSizeLimitsAndFormats(unittest.TestCase):
         saved_filename = data["analysis"]["filename"]
         self.assertNotIn("..", saved_filename)
         self.assertNotIn("/", saved_filename)
-
-    def test_malicious_pdf_structural_flags(self):
-        """Verifies PDF containing /JavaScript, /Launch, and /EmbeddedFiles is detected."""
-        malicious_pdf = (
-            b"%PDF-1.4\n"
-            b"1 0 obj << /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R >> endobj\n"
-            b"2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n"
-            b"3 0 obj << /Type /Action /S /JavaScript /JS (app.alert('pwned');) >> endobj\n"
-            b"4 0 obj << /Type /Action /S /Launch /F (cmd.exe) >> endobj\n"
-            b"5 0 obj << /Type /Filespec /EmbeddedFiles 6 0 R >> endobj\n"
-            b"xref\n0 6\n0000000000 65535 f \n"
-            b"trailer << /Size 6 /Root 1 0 R >>\nstartxref\n250\n%%EOF"
-        )
-        res = self.client.post("/api/scan-file", data={
-            "file": (io.BytesIO(malicious_pdf), "exploit.pdf")
-        }, content_type="multipart/form-data")
-        self.assertEqual(res.status_code, 200)
-        data = res.get_json()
-        checks = data.get("file_security_checks") or data.get("analysis", {}).get("file_security_checks", [])
-        self.assertTrue(any("JavaScript" in c for c in checks))
-        self.assertTrue(any("Launch" in c for c in checks))
-        self.assertTrue(any("OpenAction" in c for c in checks))
-        self.assertTrue(any("EmbeddedFiles" in c for c in checks))
 
     def test_detection_accuracy_unweakened(self):
         """Verifies detection engines maintain full accuracy on scam and legitimate vectors."""

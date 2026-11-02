@@ -9,7 +9,7 @@
     "precision": 91.67,
     "recall": 100.0,
     "f1_score": 95.65,
-    "hybrid_pipeline_accuracy": 95.65,
+    "hybrid_pipeline_accuracy": 82.61,
     "confusion_matrix": {
         "true_negatives": 11,
         "false_positives": 1,

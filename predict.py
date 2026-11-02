@@ -28,13 +28,17 @@ METRICS_PATH = os.path.join(BASE_DIR, 'model', 'metrics.json')
 # URL shorteners frequently abused by attackers to disguise phishing destinations
 KNOWN_SHORTENERS = {
     'bit.ly', 'tinyurl.com', 't.co', 'is.gd', 'cutt.ly', 'ow.ly',
-    'buff.ly', 'rb.gy', 'shorte.st', 'goo.gl', 't.me', 'wa.me'
+    'buff.ly', 'rb.gy', 'shorte.st', 'goo.gl', 't.me', 'wa.me',
+    'short.io', 'clck.ru', 'qr.io', 'tiny.one', 'bl.ink',
+    'rebrand.ly', 'snip.ly', 'x.co', 'v.gd', 'shorturl.at'
 }
 
 # Top-level domains with statistically higher abuse in disposable scam campaigns
 SUSPICIOUS_TLDS = {
     '.xyz', '.top', '.tk', '.ml', '.ga', '.cf', '.gq', '.buzz',
-    '.work', '.click', '.loan', '.racing', '.fit', '.support'
+    '.work', '.click', '.loan', '.racing', '.fit', '.support',
+    '.zip', '.mov', '.phish', '.gdn', '.pw', '.monster',
+    '.cyou', '.bar', '.cfd', '.sbs', '.bond'
 }
 
 # Major brand keywords often spoofed in smishing/phishing campaigns
@@ -183,9 +187,16 @@ class ScamDetector:
         """
         Extracts URLs, analyzes domain safety indicators, and produces safe defanged text.
         IMPORTANT: No links are ever fetched, resolved, or executed.
+        Handles obfuscated URLs using [dot] or (dot) notation common in social engineering.
         """
+        # Normalize [dot] / (dot) obfuscation before pattern matching
+        deobfuscated = re.sub(r'\[dot\]|\(dot\)', '.', text, flags=re.IGNORECASE)
+        deobfuscated = re.sub(r'\[dot\]|\(dot\)', '.', deobfuscated, flags=re.IGNORECASE)
+        # Track whether obfuscation was present to annotate affected links later
+        has_obfuscation = deobfuscated != text
+
         url_pattern = r'(?:https?://|www\.)[^\s<>"\'{}|\\^`\[\]]+|[a-zA-Z0-9.-]+\.(?:com|org|net|xyz|top|info|biz|co|us|uk|de|io|me|tv|xyz|edu|gov)(?:/[^\s<>"\'{}|\\^`\[\]]*)?'
-        found_urls = re.findall(url_pattern, text, re.IGNORECASE)
+        found_urls = re.findall(url_pattern, deobfuscated, re.IGNORECASE)
         
         # Deduplicate while preserving order
         seen = set()
@@ -218,6 +229,14 @@ class ScamDetector:
             # Context-aware brand spoofing check
             brand_spoof, spoofed_brand = self.check_brand_spoofing(domain)
 
+            # Check for suspicious phishing-style domain patterns (e.g. verify-account-secure.xyz)
+            phishing_domain_patterns = [
+                r'verify[\-_]?account', r'secure[\-_]?update', r'login[\-_]?confirm',
+                r'account[\-_]?suspended', r'claim[\-_]?reward', r'prize[\-_]?winner',
+                r'password[\-_]?reset', r'bank[\-_]?alert', r'urgent[\-_]?action'
+            ]
+            has_phishing_pattern = any(re.search(p, domain, re.IGNORECASE) for p in phishing_domain_patterns)
+
             link_reports.append({
                 "original_raw": raw_url,
                 "defanged": defanged,
@@ -227,7 +246,9 @@ class ScamDetector:
                 "has_suspicious_tld": has_suspicious_tld,
                 "is_ip_address": is_ip_address,
                 "brand_spoofing": brand_spoof,
-                "spoofed_brand": spoofed_brand
+                "spoofed_brand": spoofed_brand,
+                "has_phishing_pattern": has_phishing_pattern,
+                "was_obfuscated": has_obfuscation
             })
 
             # Replace link in safe display text with quarantined tag
