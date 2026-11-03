@@ -109,12 +109,42 @@ class ImageThreatDetector:
         'paint.net', 'inkscape', 'coreldraw', 'adobe illustrator'
     ]
 
-    # AI image generation / deepfake tools — suspicious; may indicate synthetic forgery
+    # AI image generation / deepfake tools — informational provenance; not threats without corroboration
     AI_SYNTHESIS_TOOLS = [
         'midjourney', 'stable diffusion', 'dall-e', 'stablediffusion',
         'comfyui', 'automatic1111', 'faceapp', 'deepfacelab', 'lensa',
         'reface', 'deepswap'
     ]
+
+    # Known standard metadata namespaces, XML schemas, and specification URLs
+    # These exist legitimately in modern JPEG, PNG, TIFF, and WebP files (XMP, EXIF, ICC)
+    BENIGN_METADATA_URL_PATTERNS = [
+        r'https?://(?:[a-zA-Z0-9-]+\.)*adobe\.com(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*w3\.org(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*iec\.ch(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*purl\.org(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*iptc\.org(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*useplus\.org(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*color\.org(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*cipa\.jp(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*apple\.com(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*samsung\.com(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*google\.com/(?:photos|metadata|ns)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*schemas\.(?:microsoft|openxmlformats|android)\.com(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*(?:canon|nikon|sony)\.(?:com|net)(?::\d+)?(?:/|\?|#|$)',
+        r'https?://(?:[a-zA-Z0-9-]+\.)*openpreservation\.org(?::\d+)?(?:/|\?|#|$)',
+        r'ns\.adobe\.com'
+    ]
+
+    @classmethod
+    def is_benign_metadata_url(cls, url: str, domain: str) -> bool:
+        """Determines if an extracted URL belongs to standard image metadata schemas."""
+        for pat in cls.BENIGN_METADATA_URL_PATTERNS:
+            if re.search(pat, url, re.IGNORECASE):
+                return True
+        if re.search(r'\.(?:xsd|dtd|xml)$|/xmlns|/rdf-syntax|/xmp|/exif|/photoshop|/tiff', url, re.IGNORECASE):
+            return True
+        return False
 
     def analyze(self, file_bytes: bytes, filename: str = "upload.jpg") -> Dict[str, Any]:
         file_size = len(file_bytes)
@@ -139,7 +169,8 @@ class ImageThreatDetector:
             "trailing_data_detected": False,
             "trailing_bytes_count": 0,
             "editing_software_detected": None,
-            "embedded_urls_found": 0
+            "embedded_urls_found": 0,
+            "metadata_schemas_count": 0
         }
 
         # 1. Pillow Inspection
@@ -174,22 +205,21 @@ class ImageThreatDetector:
                     for sig in self.LEGITIMATE_EDITING_TOOLS:
                         if sig in combined_meta:
                             forensic_details["editing_software_detected"] = sig.title()
-                            # Record in forensic details but do NOT add to indicators or reasons
-                            # Photoshop/GIMP/Canva are standard professional tools, not threats
+                            # Record in forensic details — legitimate tools must never escalate risk
                             break
 
-                    # Check AI synthesis / deepfake tools (MEDIUM severity — needs corroboration)
+                    # Check AI synthesis / deepfake tools (informational provenance — NOT a standalone threat)
                     if forensic_details["editing_software_detected"] is None:
                         for sig in self.AI_SYNTHESIS_TOOLS:
                             if sig in combined_meta:
                                 forensic_details["editing_software_detected"] = sig.title()
                                 indicators.append({
                                     "name": "AI Image Generation Tool Signature",
-                                    "severity": "MEDIUM",
+                                    "severity": "LOW",
                                     "tag": "Synthetic Media",
-                                    "explanation": f"Image metadata reveals AI synthesis tool signature: '{sig.title()}'. AI-generated images may be used in deepfake or synthetic identity scams. Evaluate alongside other indicators."
+                                    "explanation": f"Image metadata reveals AI synthesis tool signature: '{sig.title()}'. AI-generated images are widely used for digital art and design; evaluated alongside structural indicators to check for deceptive deepfake usage."
                                 })
-                                reasons.append(f"Metadata indicates AI image generation via {sig.title()}.")
+                                reasons.append(f"Metadata indicates AI synthesis provenance ({sig.title()}).")
                                 break
             except (Image.DecompressionBombError if HAS_PIL and hasattr(Image, 'DecompressionBombError') else Exception) as e:
                 forensic_details["pil_error"] = f"Decompression bomb warning: {str(e)}"
@@ -204,28 +234,39 @@ class ImageThreatDetector:
                 forensic_details["pil_error"] = str(e)
 
         # 2. File Format EOF & Steganography / Trailing Payload Analysis
+        # Use rfind to locate the TRUE final End-of-File marker of the primary image.
+        # This prevents false positives from EXIF thumbnails or metadata APP markers containing \xff\xd9.
         trailing_bytes = 0
         if file_bytes.startswith(b'\xff\xd8\xff'):  # JPEG
             eof_marker = b'\xff\xd9'
-            idx = file_bytes.find(eof_marker)
+            idx = file_bytes.rfind(eof_marker)
             if idx != -1 and idx + 2 < len(file_bytes):
                 trailing_bytes = len(file_bytes) - (idx + 2)
         elif file_bytes.startswith(b'\x89PNG\r\n\x1a\n'):  # PNG
-            iend_marker = b'IEND\xaeB`\x82'
-            idx = file_bytes.find(iend_marker)
+            iend_marker = b'IEND'
+            idx = file_bytes.rfind(iend_marker)
             if idx != -1 and idx + 8 < len(file_bytes):
                 trailing_bytes = len(file_bytes) - (idx + 8)
 
-        if trailing_bytes > 32:
-            forensic_details["trailing_data_detected"] = True
-            forensic_details["trailing_bytes_count"] = trailing_bytes
-            indicators.append({
-                "name": "Steganographic Trailing Payload",
-                "severity": "CRITICAL",
-                "tag": "Steganography / Polyglot",
-                "explanation": f"Detected {trailing_bytes} unmapped bytes appended after official image End-of-File marker. Typical signature of hidden malicious payloads, web shells, or polyglots."
-            })
-            reasons.append(f"Image contains {trailing_bytes} anomalous trailing bytes beyond EOF.")
+        if trailing_bytes > 0:
+            trailing_slice = file_bytes[len(file_bytes) - trailing_bytes:]
+            non_padding = trailing_slice.strip(b'\x00\xff \r\n\t')
+            # Require at least 32 bytes of actual non-padding content to qualify as stego/polyglot
+            if len(non_padding) >= 32:
+                is_exec_or_archive = any(sig in trailing_slice for sig in [
+                    b'MZ', b'\x7fELF', b'PK\x03\x04', b'7z\xbc', b'Rar!', b'<?php', b'<script', b'eval(', b'powershell'
+                ])
+                forensic_details["trailing_data_detected"] = True
+                forensic_details["trailing_bytes_count"] = len(non_padding)
+                indicators.append({
+                    "name": "Steganographic Trailing Payload",
+                    "severity": "CRITICAL" if (is_exec_or_archive or len(non_padding) >= 64) else "HIGH",
+                    "tag": "Steganography / Polyglot",
+                    "explanation": f"Detected {len(non_padding)} non-padding bytes appended past the official image End-of-File marker. Typical signature of concealed executable payloads, web shells, or polyglots."
+                })
+                reasons.append(f"Image contains {len(non_padding)} anomalous trailing bytes beyond EOF.")
+            else:
+                forensic_details["eof_padding_bytes"] = trailing_bytes
 
         # 3. String & URL Extraction (Quishing / Phishing URL detection)
         text_strings = extract_strings_from_bytes(file_bytes, min_length=4)
@@ -233,20 +274,76 @@ class ImageThreatDetector:
 
         detector = get_detector()
         extracted_links, _ = detector.extract_and_analyze_urls(combined_text)
+        
+        real_user_links = []
+        metadata_schemas = []
         if extracted_links:
-            forensic_details["embedded_urls_found"] = len(extracted_links)
-            quarantined_links = extracted_links
-            has_malicious_link = any(
-                l['is_shortener'] or l['brand_spoofing'] or l['has_suspicious_tld'] or l['is_ip_address']
-                for l in extracted_links
-            )
-            indicators.append({
-                "name": "Embedded Quishing / Phishing Link",
-                "severity": "CRITICAL" if has_malicious_link else "HIGH",
-                "tag": "Quishing Vector",
-                "explanation": f"Extracted {len(extracted_links)} link(s) embedded in image data. Threat actors embed QR codes and links in images to evade traditional email text filters."
-            })
-            reasons.append(f"Found {len(extracted_links)} hyperlinked destination(s) embedded within image payload.")
+            for l in extracted_links:
+                url_str = l.get('original_raw', '') or l.get('url', '')
+                domain_str = l.get('domain', '')
+                if self.is_benign_metadata_url(url_str, domain_str):
+                    metadata_schemas.append(l)
+                else:
+                    real_user_links.append(l)
+
+        forensic_details["metadata_schemas_count"] = len(metadata_schemas)
+        forensic_details["embedded_urls_found"] = len(real_user_links)
+
+        if real_user_links:
+            quarantined_links = real_user_links
+            # Evaluate threat level of genuine non-metadata links
+            malicious_links = [
+                l for l in real_user_links
+                if l.get('brand_spoofing') or l.get('is_ip_address') or (l.get('is_shortener') and l.get('has_phishing_pattern'))
+            ]
+            suspicious_links = [
+                l for l in real_user_links
+                if (l.get('is_shortener') or l.get('has_suspicious_tld')) and l not in malicious_links
+            ]
+            reputable_links = [
+                l for l in real_user_links
+                if l.get('is_reputable') and l not in malicious_links and l not in suspicious_links
+            ]
+            standard_links = [
+                l for l in real_user_links
+                if l not in malicious_links and l not in suspicious_links and l not in reputable_links
+            ]
+
+            if malicious_links:
+                indicators.append({
+                    "name": "Malicious Quishing / Phishing Link",
+                    "severity": "CRITICAL",
+                    "tag": "Quishing Vector",
+                    "explanation": f"Extracted {len(malicious_links)} confirmed deceptive link(s) embedded in image data with brand spoofing or direct IP targeting. High probability of credential harvesting portal."
+                })
+                reasons.append(f"Found {len(malicious_links)} malicious quishing link(s) embedded in visual asset.")
+
+            if suspicious_links:
+                indicators.append({
+                    "name": "Suspicious Embedded Link / URL Shortener",
+                    "severity": "MEDIUM",
+                    "tag": "Suspicious Link",
+                    "explanation": f"Extracted {len(suspicious_links)} shortened or disposable link(s) (e.g. '{suspicious_links[0].get('domain')}'). Threat actors use shorteners to mask destination payloads; warrants verification."
+                })
+                reasons.append(f"Found {len(suspicious_links)} shortened or suspicious destination link(s).")
+
+            if reputable_links and not malicious_links and not suspicious_links:
+                indicators.append({
+                    "name": "Embedded Hyperlink (Reputable Domain)",
+                    "severity": "LOW",
+                    "tag": "Informational Link",
+                    "explanation": f"Extracted link pointing to reputable verified domain ({reputable_links[0].get('domain')}). Common in academic, portfolio, and documentation figures."
+                })
+                reasons.append(f"Embedded link points to reputable authority ({reputable_links[0].get('domain')}).")
+
+            elif standard_links and not malicious_links and not suspicious_links:
+                indicators.append({
+                    "name": "Embedded Hyperlink (Standard Web Destination)",
+                    "severity": "LOW",
+                    "tag": "Informational Link",
+                    "explanation": f"Extracted standard website link ({standard_links[0].get('domain')}). Conforms to normal structural syntax with zero phishing markers."
+                })
+                reasons.append(f"Found standard web link ({standard_links[0].get('domain')}) with no phishing indicators.")
 
         # 4. Keyword / Social Engineering Scanning in Raw Strings
         matched_kws = []
@@ -254,64 +351,89 @@ class ImageThreatDetector:
             if re.search(pat, combined_text, re.IGNORECASE):
                 matched_kws.append(pat.replace(r'\s+', ' '))
         if matched_kws:
-            indicators.append({
-                "name": "Deceptive Visual Lure Keywords",
-                "severity": "HIGH",
-                "tag": "Social Engineering",
-                "explanation": f"Extracted text matching smishing/phishing keywords: {', '.join(matched_kws[:3])}."
-            })
-            reasons.append(f"Detected suspicious keywords inside visual asset ({len(matched_kws)} match(es)).")
+            # Isolated single keyword in an image (e.g. 'invoice attached' or 'bank of america')
+            # is purely contextual/informational. It takes multiple distinct urgency/coercion lures
+            # to indicate deliberate phishing.
+            if len(matched_kws) == 1:
+                indicators.append({
+                    "name": "Contextual Financial / Invoice Terminology",
+                    "severity": "LOW",
+                    "tag": "Contextual Terminology",
+                    "explanation": f"Detected keyword '{matched_kws[0]}' within visual asset strings. Common in routine business receipts, invoices, and screenshots; evaluated alongside other forensic signals."
+                })
+                reasons.append(f"Contains financial/invoice terminology: '{matched_kws[0]}'.")
+            elif len(matched_kws) == 2:
+                indicators.append({
+                    "name": "Deceptive Visual Lure Keywords",
+                    "severity": "MEDIUM",
+                    "tag": "Social Engineering",
+                    "explanation": f"Detected multiple sensitive keywords: {', '.join(matched_kws[:3])}. Warrants verification of sender context."
+                })
+                reasons.append(f"Detected suspicious keywords inside visual asset ({len(matched_kws)} matches).")
+            else:
+                has_threat_corroboration = forensic_details["trailing_data_detected"] or any(i['severity'] in ('CRITICAL', 'HIGH') for i in indicators)
+                indicators.append({
+                    "name": "Urgent Phishing Lure Keyword Pattern",
+                    "severity": "HIGH" if has_threat_corroboration else "MEDIUM",
+                    "tag": "Social Engineering",
+                    "explanation": f"Extracted multiple high-urgency smishing/phishing keywords: {', '.join(matched_kws[:4])}."
+                })
+                reasons.append(f"Detected {len(matched_kws)} smishing/phishing keyword patterns inside visual asset.")
 
         # 5. Entropy Anomaly Detection
-        if entropy > 7.96:
+        if entropy > 7.97 and file_size > 20480:
             indicators.append({
-                "name": "Anomalously High Image Entropy",
-                "severity": "MEDIUM",
+                "name": "Elevated Image Entropy",
+                "severity": "LOW",
                 "tag": "Encrypted / Packed Data",
-                "explanation": f"Entropy of {entropy}/8.0 indicates possible encrypted payload, steganographic concealment, or non-standard packing."
+                "explanation": f"Entropy of {entropy}/8.0 indicates high visual complexity or dense compression. Typical of detailed photographic textures or potential non-standard packing."
             })
-            reasons.append(f"Image entropy is {entropy}/8.0, indicating high randomness or concealed payload.")
+            reasons.append(f"Image entropy is {entropy}/8.0, indicating high visual density or compression.")
 
-        # 6. Scoring & Risk Classification
+        # 6. Evidence-Based Scoring & Risk Classification
         crit_count = sum(1 for i in indicators if i['severity'] == 'CRITICAL')
         high_count = sum(1 for i in indicators if i['severity'] == 'HIGH')
         med_count = sum(1 for i in indicators if i['severity'] == 'MEDIUM')
+        low_count = sum(1 for i in indicators if i['severity'] == 'LOW')
 
-        # A single corroborating signal is required before escalating MEDIUM/HIGH to a threat.
-        # This prevents a lone AI-tool EXIF tag or entropy spike from triggering false positives.
-        has_corroboration = (
-            forensic_details.get("trailing_data_detected", False) or
-            forensic_details.get("embedded_urls_found", 0) > 0 or
-            entropy > 7.95
-        )
+        base_score = max(5, min(18, int(round(entropy * 2.2))))
 
-        if crit_count > 0 or high_count >= 2:
-            classification = "Suspicious / Threat Detected"
-            risk_level = "CRITICAL" if (crit_count > 0 or high_count >= 3) else "HIGH"
+        # Tier 1: HIGH RISK (Confirmed Threat)
+        # Requires either a verified CRITICAL payload (stego with code, malicious phishing link, decompression bomb)
+        # OR multiple HIGH indicators OR corroborated HIGH + MEDIUM indicators (e.g. stego trailing bytes + suspicious shortener).
+        if crit_count > 0 or high_count >= 2 or (high_count >= 1 and med_count >= 1):
             is_threat = True
-            risk_score = min(99, 70 + (crit_count * 15) + (high_count * 8) + (med_count * 4))
-            recommended_action = "🚨 CRITICAL: Do NOT scan embedded QR codes, open extracted URLs, or render this image in privileged applications. Quarantine the file immediately."
-        elif high_count == 1 or (med_count >= 2 and has_corroboration):
-            classification = "Suspicious / Potential Risk"
+            if crit_count > 0 or high_count >= 3:
+                risk_level = "CRITICAL"
+                risk_score = min(98, max(75, base_score + (crit_count * 45) + (high_count * 15) + (med_count * 4)))
+                classification = "Threat Detected / High Risk"
+                recommended_action = "🚨 CRITICAL: Verified malicious payload or deceptive phishing link detected. Do NOT execute or scan embedded QR codes. Quarantine immediately."
+            else:
+                risk_level = "HIGH"
+                risk_score = min(88, max(62, base_score + (high_count * 25) + (med_count * 8)))
+                classification = "Suspicious Threat Detected"
+                recommended_action = "🚨 HIGH RISK: Coercive visual lure or suspicious vector identified. Isolate asset and escalate to security review."
+
+        # Tier 2: NEEDS REVIEW (Potential Risk / Unverified Anomalies)
+        # An uncorroborated anomaly (e.g. single unverified shortener, or 2 medium indicators)
+        # is flagged for analyst review without falsely labeling the asset as a confirmed threat.
+        elif high_count == 1 or med_count >= 2 or (med_count == 1 and any("Shortener" in i['name'] for i in indicators)):
+            is_threat = False
             risk_level = "MEDIUM"
-            is_threat = True
-            risk_score = min(68, 50 + (high_count * 10) + (med_count * 6))
-            recommended_action = "⚠ CAUTION: Suspicious metadata or anomalous entropy detected. Validate origin and inspect in a sandbox before opening."
-        elif med_count >= 1 and not has_corroboration:
-            # Single MEDIUM indicator with no corroboration → LOW risk, not a threat
-            classification = "Low Confidence Signal"
-            risk_level = "LOW"
-            is_threat = False
-            risk_score = min(35, 20 + (med_count * 8))
-            recommended_action = "ℹ INFO: Weak signal detected (e.g. AI-tool metadata) but no corroborating threat indicators found. Treat with standard caution."
+            risk_score = min(56, max(35, base_score + (high_count * 18) + (med_count * 10)))
+            classification = "Needs Review / Potential Risk"
+            recommended_action = "⚠ NEEDS REVIEW: Anomalous indicators detected requiring human verification. Asset contains suspicious elements but lacks confirmed malicious payload evidence."
             if not reasons:
-                reasons.append("Weak metadata signal detected without corroborating structural anomalies.")
+                reasons.append("Structural anomalies detected that warrant review prior to organizational distribution.")
+
+        # Tier 3: LOW RISK (Legitimate / Clean)
+        # Clean photographs, Canva/Photoshop graphics, AI art, reputable references, normal EXIF.
         else:
-            classification = "Legitimate / Clean"
-            risk_level = "LOW"
             is_threat = False
-            risk_score = max(6, int(round(entropy * 3.5)))
-            recommended_action = "✔ LOW RISK: Standard photographic / graphic asset structure. No steganography, quishing links, or manipulation markers found."
+            risk_level = "LOW"
+            risk_score = min(30, max(5, base_score + (med_count * 8) + (low_count * 2)))
+            classification = "Legitimate / Clean"
+            recommended_action = "✔ LOW RISK: Standard photographic / graphic asset structure. No steganography, malicious quishing links, or threat markers found."
             if not reasons:
                 reasons.append("Structural header, dimensions, and byte sequence match authentic image standards.")
 

@@ -26,6 +26,30 @@ INDICATOR_RATIONALES = {
         "Adobe Photoshop editing headers indicate raster manipulation or retouching. Digital editing is standard across "
         "commercial photography and design workflows and is treated as an informational signal rather than a malicious threat."
     ),
+    "Contextual Financial / Invoice Terminology": (
+        "Image strings contain isolated financial or billing terminology (e.g., 'invoice attached'). Common in legitimate "
+        "receipts, vendor bills, and accounting screenshots; not considered a threat without corroborating coercive indicators."
+    ),
+    "Embedded Hyperlink (Reputable Domain)": (
+        "Extracted link points to a verified reputable authority (e.g. Wikipedia, GitHub, educational/gov portal). "
+        "Common in academic papers, technical documentation, and design portfolios."
+    ),
+    "Embedded Hyperlink (Standard Web Destination)": (
+        "Extracted link conforms to standard web destination syntax with zero brand spoofing, direct IP targets, "
+        "or known phishing shorteners."
+    ),
+    "Suspicious Embedded Link / URL Shortener": (
+        "Extracted link uses a URL shortener service or disposable top-level domain. Attackers occasionally use shorteners "
+        "to mask destination payloads; warrants verification."
+    ),
+    "Malicious Quishing / Phishing Link": (
+        "Embedded link demonstrates confirmed brand spoofing, direct numeric IP targeting, or known credential-harvesting tokens. "
+        "High probability of deceptive quishing portal."
+    ),
+    "Elevated Image Entropy": (
+        "Shannon entropy exceeds 7.97 bits/byte, reflecting high visual density or compression. "
+        "Evaluated as an informational structural metric; does not indicate threat on its own."
+    ),
     "Executable / Hidden Payload in Trailing Bytes": (
         "Unmapped binary bytes appended after the legitimate End-of-File marker indicate potential polyglot exploitation, "
         "steganographic shellcode, or hidden archive embedding."
@@ -165,6 +189,10 @@ def evaluate_explainable_risk(scan_data: Dict[str, Any]) -> Dict[str, Any]:
             'Exif' in name or
             'Design' in name or
             'Synthetic Media' in tag or
+            'Contextual' in name or
+            'Reputable Domain' in name or
+            'Standard Web Destination' in name or
+            'Elevated Image Entropy' in name or
             sev == 'LOW' or
             (sev == 'MEDIUM' and 'Entropy' in name)
         )
@@ -200,12 +228,14 @@ def evaluate_explainable_risk(scan_data: Dict[str, Any]) -> Dict[str, Any]:
     if modality == 'image':
         if not tech.get('trailing_data_detected', False):
             checks_passed.append("End-of-File (EOF) marker verified; zero trailing bytes detected")
-        if tech.get('entropy', 0) <= 7.95:
+        if tech.get('entropy', 0) <= 7.97:
             checks_passed.append("Shannon information entropy within standard photographic range")
-        if not tech.get('embedded_urls_found', 0):
-            checks_passed.append("No hidden hyperlinked destinations or Quishing lures found in byte stream")
+        if not any(i.get('severity') in ('CRITICAL', 'HIGH') and 'Quishing' in i.get('name', '') for i in raw_indicators):
+            checks_passed.append("No deceptive Quishing links or brand spoofing targets detected")
         if not tech.get('pil_error'):
             checks_passed.append("Standard container format verified; safe decompression threshold satisfied")
+        if tech.get('metadata_schemas_count', 0) > 0:
+            checks_passed.append(f"Standard digital imaging metadata verified ({tech['metadata_schemas_count']} schema namespace(s))")
         
         checks_not_performed = [
             "Optical Character Recognition (OCR) pixel rasterization (no local OCR engine installed)",
