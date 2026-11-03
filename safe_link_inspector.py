@@ -30,7 +30,9 @@ SUSPICIOUS_TLDS = {
     '.xyz', '.top', '.tk', '.ml', '.ga', '.cf', '.gq', '.buzz',
     '.work', '.click', '.loan', '.racing', '.fit', '.support',
     '.zip', '.mov', '.phish', '.gdn', '.pw', '.monster',
-    '.cyou', '.bar', '.cfd', '.sbs', '.bond', '.icu', '.vip'
+    '.cyou', '.bar', '.cfd', '.sbs', '.bond', '.icu', '.vip',
+    '.rest', '.country', '.download', '.stream', '.party', '.trade',
+    '.review', '.live', '.kim', '.fail', '.link'
 }
 
 # Targeted financial, commercial, and social brands frequently spoofed
@@ -174,11 +176,26 @@ def inspect_single_link(raw_url: str) -> Dict[str, Any]:
     
     try:
         parsed = urlparse(target_for_parsing)
-        host = (parsed.netloc or parsed.path).lower().split(':')[0]
+        # Handle userinfo trickery (e.g. http://google.com@attacker.com)
+        has_at_symbol = '@' in target_for_parsing.split('/')[2] if len(target_for_parsing.split('/')) > 2 else ('@' in target_for_parsing)
+        raw_netloc = parsed.netloc or parsed.path
+        if '@' in raw_netloc:
+            # The actual destination host is AFTER the @
+            host = raw_netloc.split('@')[-1].lower().split(':')[0]
+            spoofed_userinfo = raw_netloc.split('@')[0]
+        else:
+            host = raw_netloc.lower().split(':')[0]
+            spoofed_userinfo = None
         path = parsed.path or ''
+        query = parsed.query or ''
+        port = parsed.port
     except Exception:
         host = cleaned_url.lower()
         path = ''
+        query = ''
+        port = None
+        has_at_symbol = False
+        spoofed_userinfo = None
 
     defanged = defang_url(cleaned_url)
 
@@ -205,9 +222,9 @@ def inspect_single_link(raw_url: str) -> Dict[str, Any]:
     # 5. Brand Spoofing Check
     brand_spoofed = False
     spoofed_brand_name = None
+    is_official = False
     if not is_reputable:
         # Check official brand domains first
-        is_official = False
         for brand, official_set in OFFICIAL_BRAND_DOMAINS.items():
             for off in official_set:
                 if host == off or host.endswith('.' + off):
@@ -224,20 +241,84 @@ def inspect_single_link(raw_url: str) -> Dict[str, Any]:
                     spoofed_brand_name = b
                     break
 
-    # 6. Phishing Pattern in domain or path
+    # 6. Advanced Structural Heuristics
+    # 6a. Punycode / IDN Homograph Spoofing
+    is_punycode = (not is_reputable) and ('xn--' in host)
+
+    # 6b. Non-standard Phishing Port
+    has_non_standard_port = False
+    if port is not None and port not in (80, 443, 8000, 3000, 5000):
+        if port in (8080, 8443, 8888, 2082, 2083, 4444, 1337, 8081, 9999):
+            has_non_standard_port = True
+
+    # 6c. Fake Login Page / Credential Harvesting Lure
+    auth_lure_keywords = {'login', 'signin', 'auth', 'portal', 'verify', 'account', 'banking', 'secure', 'webscr'}
+    host_tokens = set(re.split(r'[\.\-_]', host.lower()))
+    path_tokens = set(re.split(r'[\/\.\-_]', path.lower()))
+    has_auth_tokens = bool(auth_lure_keywords.intersection(host_tokens.union(path_tokens)))
+    is_fake_login = (not is_reputable) and has_auth_tokens and (brand_spoofed or has_suspicious_tld or len(host_tokens) >= 3)
+
+    # 6d. Credential Harvesting Query Parameters
+    has_credential_params = False
+    if query:
+        cred_params = re.findall(r'(?:token|session|auth|password|passwd|wallet|seed|redirect_uri)=', query, re.IGNORECASE)
+        if cred_params and not is_reputable:
+            has_credential_params = True
+
+    # 6e. Domain Complexity / Lexical Entropy
+    excessive_hyphens = (not is_reputable) and (host.count('-') >= 3)
+    excessive_subdomains = (not is_reputable) and (len(host.split('.')) >= 4 and not is_ip)
+
+    # 7. Phishing Pattern in domain or path
     phishing_patterns_matched = []
     combined_domain_path = f"{host} {path}".lower()
     for kw in PHISHING_KEYWORDS:
         if kw in combined_domain_path:
             phishing_patterns_matched.append(kw)
 
-    # 7. Threat Classification and Indicator Rationale
+    # 8. Threat Classification and Indicator Rationale
     indicators: List[Dict[str, str]] = []
     if brand_spoofed and spoofed_brand_name:
         indicators.append({
             "name": f"Brand Spoofing ({spoofed_brand_name.title()})",
             "severity": "HIGH",
             "explanation": f"Domain host contains brand keyword '{spoofed_brand_name}' but does not match the official namespace. High probability of credential harvesting lure."
+        })
+    if is_fake_login:
+        indicators.append({
+            "name": "Deceptive Authentication / Fake Login Portal",
+            "severity": "HIGH",
+            "explanation": "Target combines login/authentication keywords with non-official or suspicious domain infrastructure, characteristic of credential phishing portals."
+        })
+    if has_at_symbol and spoofed_userinfo:
+        indicators.append({
+            "name": "Deceptive Userinfo URL Scheme (@ Trickery)",
+            "severity": "HIGH",
+            "explanation": f"URL embeds '@' symbol to mislead users into believing '{spoofed_userinfo}' is the target host, while the browser actually routes to '{host}'."
+        })
+    if is_punycode:
+        indicators.append({
+            "name": "Punycode / IDN Homograph Domain",
+            "severity": "HIGH",
+            "explanation": f"Host '{host}' uses Punycode (xn--) encoding, commonly used in homograph attacks to impersonate legitimate domains with visually identical Unicode characters."
+        })
+    if has_non_standard_port:
+        indicators.append({
+            "name": f"Non-Standard Phishing Port (:{port})",
+            "severity": "MEDIUM",
+            "explanation": f"Target routes through non-standard port :{port}, frequently utilized by ephemeral phishing kits and reverse proxies."
+        })
+    if has_credential_params:
+        indicators.append({
+            "name": "Suspicious Credential-Harvesting Query Parameters",
+            "severity": "MEDIUM",
+            "explanation": "URL query string contains authentication or token capture parameters on an unverified destination."
+        })
+    if excessive_hyphens or excessive_subdomains:
+        indicators.append({
+            "name": "Excessive Domain Lexical Complexity",
+            "severity": "LOW",
+            "explanation": f"Host exhibits high structural complexity ({host.count('-')} hyphens, {len(host.split('.'))} domain levels), typical of disposable phishing domain generation algorithms."
         })
     if is_shortener:
         indicators.append({
@@ -249,7 +330,7 @@ def inspect_single_link(raw_url: str) -> Dict[str, Any]:
         indicators.append({
             "name": "High-Abuse Disposable TLD",
             "severity": "MEDIUM",
-            "explanation": f"Top-level domain '{host.split('.')[-1]}' exhibits statistically elevated abuse rates in transient disposable phishing campaigns."
+            "explanation": f"Top-level domain '.{host.split('.')[-1]}' exhibits statistically elevated abuse rates in transient disposable phishing campaigns."
         })
     if is_ip:
         indicators.append({
@@ -277,18 +358,23 @@ def inspect_single_link(raw_url: str) -> Dict[str, Any]:
         })
 
     # Overall Category
-    if is_ssrf or (brand_spoofed and (has_suspicious_tld or is_shortener or phishing_patterns_matched)):
+    high_count = sum(1 for i in indicators if i['severity'] in ('HIGH', 'CRITICAL'))
+    if is_ssrf or (brand_spoofed and (has_suspicious_tld or is_shortener or is_fake_login or phishing_patterns_matched)) or is_punycode:
         category = "CONFIRMED_THREAT_LURE"
-        risk_level = "CRITICAL"
+        risk_level = "CRITICAL" if (is_ssrf or (brand_spoofed and is_fake_login)) else "HIGH"
         status_label = "🚨 High-Risk Deceptive Lure"
+    elif indicators and (high_count >= 1 or len(indicators) >= 2):
+        category = "SUSPICIOUS_INDICATOR"
+        risk_level = "HIGH" if high_count >= 1 else "MEDIUM"
+        status_label = "⚠ Suspicious Unverified Destination"
     elif indicators:
         category = "SUSPICIOUS_INDICATOR"
-        risk_level = "HIGH" if any(i['severity'] == 'HIGH' for i in indicators) else "MEDIUM"
+        risk_level = "MEDIUM"
         status_label = "⚠ Suspicious Unverified Destination"
-    elif is_reputable:
+    elif is_reputable or is_official:
         category = "OFFICIAL_REPUTABLE"
         risk_level = "LOW"
-        status_label = "✔ Reputable Verified Authority"
+        status_label = "✔ Reputable / Official Brand Domain"
     else:
         category = "STANDARD_UNVERIFIED"
         risk_level = "LOW"
@@ -309,6 +395,9 @@ def inspect_single_link(raw_url: str) -> Dict[str, Any]:
         "is_ssrf_risk": is_ssrf,
         "brand_spoofing": brand_spoofed,
         "spoofed_brand": spoofed_brand_name,
+        "is_fake_login": is_fake_login,
+        "is_punycode": is_punycode,
+        "has_at_symbol": has_at_symbol,
         "was_obfuscated": was_obfuscated,
         "phishing_patterns": phishing_patterns_matched,
         "indicators": indicators,

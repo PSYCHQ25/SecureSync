@@ -41,6 +41,8 @@ except ImportError:
     HAS_SCIPY = False
 
 from predict import get_detector, ScamDetector, KNOWN_SHORTENERS, SUSPICIOUS_TLDS, TARGETED_BRANDS
+from safe_link_inspector import inspect_single_link, extract_and_inspect_all_urls, defang_url
+from qr_analyzer import QRCodeAnalyzer
 
 
 def calculate_entropy(data: bytes) -> float:
@@ -268,7 +270,23 @@ class ImageThreatDetector:
             else:
                 forensic_details["eof_padding_bytes"] = trailing_bytes
 
-        # 3. String & URL Extraction (Quishing / Phishing URL detection)
+        # 3. Visual QR Code & Quishing Analysis (Matrix Extraction & Safe Link Inspection)
+        qr_analysis = QRCodeAnalyzer.extract_and_analyze(file_bytes, filename)
+        forensic_details["qr_detected"] = qr_analysis.get("qr_detected", False)
+        forensic_details["qr_count"] = qr_analysis.get("qr_count", 0)
+        forensic_details["qr_payloads"] = qr_analysis.get("decoded_payloads", [])
+        forensic_details["qr_engine"] = qr_analysis.get("engine_used", "none")
+
+        if qr_analysis.get("qr_detected"):
+            for ind in qr_analysis.get("indicators", []):
+                indicators.append(ind)
+            for r in qr_analysis.get("reasons", []):
+                reasons.append(r)
+            for p in qr_analysis.get("decoded_payloads", []):
+                if p.get("is_url") and p.get("url_analysis"):
+                    quarantined_links.append(p["url_analysis"])
+
+        # 4. String & URL Extraction (Quishing / Phishing URL detection)
         text_strings = extract_strings_from_bytes(file_bytes, min_length=4)
         combined_text = " ".join(text_strings)
 
@@ -670,6 +688,24 @@ class AudioThreatDetector:
             })
             reasons.append(f"Audio metadata contains keywords matching vishing exploitation schemes ({', '.join(matched_vishing)}).")
 
+        # 8. Check for Embedded Links in Audio Metadata / Stream Tags
+        audio_text = " ".join(extracted_strings)
+        audio_links, _ = extract_and_inspect_all_urls(audio_text)
+        quarantined_links = []
+        if audio_links:
+            forensic_details["embedded_urls_found"] = len(audio_links)
+            quarantined_links = audio_links
+            for l in audio_links:
+                if l.get("risk_level") in ("HIGH", "CRITICAL") or l.get("brand_spoofing") or l.get("is_shortener"):
+                    synthetic_score += 0.20
+                    indicators.append({
+                        "name": f"Embedded Suspicious Link in Audio ({l['domain']})",
+                        "severity": l.get("risk_level", "HIGH"),
+                        "tag": "Audio Payload Vector",
+                        "explanation": f"Audio container streams embedded target '{l['defanged']}'. Threat actors embed deceptive URLs in audio metadata to distribute malicious landing pages."
+                    })
+                    reasons.append(f"Audio metadata contains suspicious external link: {l['defanged']}.")
+
         forensic_details["synthetic_voice_probability"] = round(min(0.98, synthetic_score), 2)
 
         # 8. Score Calculation & Risk Level
@@ -734,7 +770,7 @@ class AudioThreatDetector:
             "why_flagged": reasons,
             "evidence": evidence,
             "recommended_action": recommended_action,
-            "links": [],
+            "links": quarantined_links,
             "forensic_details": forensic_details
         }
 
@@ -832,13 +868,14 @@ class VideoThreatDetector:
                 break
 
         # 3. Check for Extracted Links / QR overlays in video text
-        detector = get_detector()
-        extracted_links, _ = detector.extract_and_analyze_urls(" ".join(strings_in_video))
+        video_text = " ".join(strings_in_video)
+        extracted_links, _ = extract_and_inspect_all_urls(video_text)
         if extracted_links:
             quarantined_links = extracted_links
+            has_malicious = any(l.get("risk_level") in ("HIGH", "CRITICAL") or l.get("brand_spoofing") for l in extracted_links)
             indicators.append({
                 "name": "Embedded Phishing Vector in Video Stream",
-                "severity": "HIGH",
+                "severity": "CRITICAL" if has_malicious else "HIGH",
                 "tag": "Video Smishing/Phishing",
                 "explanation": f"Video stream contains {len(extracted_links)} hyperlinked destination(s). Attackers overlay malicious links and QR lures in video reels to bypass text filters."
             })

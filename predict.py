@@ -413,6 +413,23 @@ class ScamDetector:
                 "explanation": "Contains a web address mimicking a known organization, an IP-based link, or a suspicious high-risk top-level domain."
             })
 
+        for link in links:
+            if link.get('brand_spoofing'):
+                brand = (link.get('spoofed_brand') or "Recognized Organization").title()
+                indicators.append({
+                    "name": f"Brand Spoofing & Impersonation ({brand})",
+                    "severity": "HIGH",
+                    "tag": "Brand Spoofing",
+                    "explanation": f"The URL domain impersonates brand '{brand}' using an unverified domain."
+                })
+            if link.get('has_phishing_pattern'):
+                indicators.append({
+                    "name": "Deceptive Authentication / Fake Login URL",
+                    "severity": "HIGH",
+                    "tag": "Fake Login Portal",
+                    "explanation": "Contains credential-harvesting or login-portal deception keywords."
+                })
+
         # 5. Deceptive banking/payment messages
         bank_patterns = [
             r'(?:your|our)\s+(?:bank\s+)?(?:account|card|online\s+access|online\s+banking)\s+(?:is|was|has\s+been|will\s+be)\s*(?:temporarily\s+)?(?:locked|restricted|suspended|deactivated|blocked|closed)',

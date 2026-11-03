@@ -580,6 +580,12 @@ def generate_pdf_report(scan_data: Dict[str, Any], analyst_name: str = "Security
                 flags.append("Suspicious TLD")
             if l.get('is_ip_address'):
                 flags.append("Direct IP")
+            if l.get('is_fake_login'):
+                flags.append("Fake Login Lure")
+            if l.get('is_punycode'):
+                flags.append("Punycode Homograph")
+            if l.get('has_at_symbol'):
+                flags.append("@ Userinfo Trickery")
             flag_str = ", ".join(flags) if flags else "Quarantined"
 
             link_rows.append([
@@ -599,6 +605,40 @@ def generate_pdf_report(scan_data: Dict[str, Any], analyst_name: str = "Security
             ('RIGHTPADDING', (0,0), (-1,-1), 8),
         ]))
         story.append(t_links)
+        story.append(Spacer(1, 16))
+
+    # =========================================================================
+    # 7b. EXTRACTED QR CODE & QUISHING FORENSICS
+    # =========================================================================
+    tech = scan_data.get('technical_details') or scan_data.get('forensic_details') or {}
+    qr_payloads = tech.get('qr_payloads') or []
+    if tech.get('qr_detected') and qr_payloads:
+        story.append(Paragraph("EXTRACTED QR CODE & QUISHING FORENSICS", st_section))
+        qr_header = [
+            Paragraph("<b>Decoded Payload</b>", st_label),
+            Paragraph("<b>Payload Type</b>", st_label),
+            Paragraph("<b>Quishing Threat Status</b>", st_label),
+        ]
+        qr_rows = [qr_header]
+        for qp in qr_payloads:
+            q_risk = qp.get('quishing_risk', 'SAFE')
+            q_col = RED_CRITICAL if q_risk in ('CRITICAL', 'HIGH') else GREEN_SAFE
+            qr_rows.append([
+                Paragraph(f"<font color='#0050d4' name='Courier' size='7'>{_safe(qp.get('defanged_text', qp.get('raw_text', '')))}</font>", st_body),
+                Paragraph(_safe(qp.get('content_type', 'Data')), st_body),
+                Paragraph(f"<font color='{q_col.hexval()}'><b>{q_risk}</b></font>", st_body),
+            ])
+        t_qr = Table(qr_rows, colWidths=[3.2*inch, 1.8*inch, 2.0*inch])
+        t_qr.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,0), GRAPHITE_50),
+            ('BOX', (0,0), (-1,-1), 0.5, GRAPHITE_200),
+            ('INNERGRID', (0,0), (-1,-1), 0.3, GRAPHITE_100),
+            ('TOPPADDING', (0,0), (-1,-1), 4),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 4),
+            ('LEFTPADDING', (0,0), (-1,-1), 8),
+            ('RIGHTPADDING', (0,0), (-1,-1), 8),
+        ]))
+        story.append(t_qr)
         story.append(Spacer(1, 16))
 
     # =========================================================================

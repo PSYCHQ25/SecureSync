@@ -46,6 +46,46 @@ INDICATOR_RATIONALES = {
         "Embedded link demonstrates confirmed brand spoofing, direct numeric IP targeting, or known credential-harvesting tokens. "
         "High probability of deceptive quishing portal."
     ),
+    "Malicious Quishing Link (QR Code Phishing)": (
+        "Visual QR code decodes directly into a confirmed phishing portal, credential harvester, or brand-spoofing lure. "
+        "Attackers use physical and digital QR codes to bypass web perimeter filters."
+    ),
+    "Suspicious Quishing Link / Shortener in QR Code": (
+        "Visual QR code resolves to a shortened or disposable destination designed to mask final payload redirection. "
+        "Requires human verification before scanning."
+    ),
+    "Embedded QR Shortener / Unverified Target": (
+        "Visual QR code resolves to a URL redirection service. Shortened links obscure destination domains and warrant verification."
+    ),
+    "Embedded QR Code (Verified / Standard Destination)": (
+        "Visual QR code decodes to an authentic, standard web destination with zero deceptive phishing markers. "
+        "Common in commercial posters, tickets, and authentic reference assets."
+    ),
+    "Embedded QR Code (Text / Non-URL Payload)": (
+        "Visual QR code contains standard text or structured data with no active hyperlinks."
+    ),
+    "Visual QR Code Pattern Detected (Unreadable Payload)": (
+        "Raster analysis identified QR finder patterns; image resolution or distortion prevented full decoding. "
+        "Analyzed as an unverified visual element."
+    ),
+    "Deceptive Authentication / Fake Login Portal": (
+        "URL combines login or authentication tokens with third-party domain infrastructure, mimicking legitimate banking or corporate single-sign-on portals."
+    ),
+    "Deceptive Userinfo URL Scheme (@ Trickery)": (
+        "URL leverages '@' character trickery where text prior to '@' mimics a legitimate domain, while client browsers connect to the trailing attacker destination."
+    ),
+    "Punycode / IDN Homograph Domain": (
+        "Domain employs Punycode (xn--) to render internationalized domain characters that visually mimic authentic brand domains."
+    ),
+    "Non-Standard Phishing Port": (
+        "Destination specifies a non-standard HTTP/HTTPS port frequently utilized by disposable phishing kits."
+    ),
+    "Suspicious Credential-Harvesting Query Parameters": (
+        "URL query string includes authentication capture parameters like token, session, or wallet keys on an unverified destination."
+    ),
+    "Excessive Domain Lexical Complexity": (
+        "Domain structure demonstrates abnormal hyphenation or excessive subdomain layering typical of programmatic domain generation algorithms."
+    ),
     "Elevated Image Entropy": (
         "Shannon entropy exceeds 7.97 bits/byte, reflecting high visual density or compression. "
         "Evaluated as an informational structural metric; does not indicate threat on its own."
@@ -193,6 +233,9 @@ def evaluate_explainable_risk(scan_data: Dict[str, Any]) -> Dict[str, Any]:
             'Reputable Domain' in name or
             'Standard Web Destination' in name or
             'Elevated Image Entropy' in name or
+            'Verified / Standard Destination' in name or
+            'Text / Non-URL Payload' in name or
+            'QR Code Asset' in tag or
             sev == 'LOW' or
             (sev == 'MEDIUM' and 'Entropy' in name)
         )
