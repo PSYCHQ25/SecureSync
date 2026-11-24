@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,19 +9,24 @@
     <script src="{{ url_for('static', filename='theme.js') }}?v=5.0"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
 </head>
+
 <body>
     <div class="subtle-bg-pattern"></div>
 
     <header class="navbar">
         <div class="nav-container">
             <div class="brand">
-                <a href="{{ url_for('dashboard') }}" style="display:flex; align-items:center; gap:12px; text-decoration:none;">
+                <a href="{{ url_for('dashboard') }}"
+                    style="display:flex; align-items:center; gap:12px; text-decoration:none;">
                     <div class="brand-icon">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                            <path d="M9 12l2 2 4-4"/>
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                            <path d="M9 12l2 2 4-4" />
                         </svg>
                     </div>
                     <div class="brand-text">
@@ -34,24 +40,24 @@
             <nav class="dashboard-nav-links">
                 <a href="{{ url_for('dashboard') }}" title="Main Dashboard">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                        <rect x="3" y="3" width="7" height="7"/>
-                        <rect x="14" y="3" width="7" height="7"/>
-                        <rect x="14" y="14" width="7" height="7"/>
-                        <rect x="3" y="14" width="7" height="7"/>
+                        <rect x="3" y="3" width="7" height="7" />
+                        <rect x="14" y="3" width="7" height="7" />
+                        <rect x="14" y="14" width="7" height="7" />
+                        <rect x="3" y="14" width="7" height="7" />
                     </svg>
                     Dashboard
                 </a>
                 <a href="{{ url_for('account') }}" class="active" title="Security &amp; Privacy Settings">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                        <circle cx="12" cy="7" r="4"/>
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
                     </svg>
                     Profile &amp; Settings
                 </a>
                 <a href="{{ url_for('privacy_control') }}" title="Privacy Control Centre">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                        <path d="M9 12l2 2 4-4"/>
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        <path d="M9 12l2 2 4-4" />
                     </svg>
                     Privacy Control
                 </a>
@@ -59,14 +65,36 @@
 
             <div class="nav-right">
                 <div class="theme-switcher" title="Appearance">
-                    <button type="button" class="theme-btn" data-theme-val="light" aria-label="Light mode" aria-pressed="false">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                    <button type="button" class="theme-btn" data-theme-val="light" aria-label="Light mode"
+                        aria-pressed="false">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <circle cx="12" cy="12" r="5" />
+                            <line x1="12" y1="1" x2="12" y2="3" />
+                            <line x1="12" y1="21" x2="12" y2="23" />
+                            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                            <line x1="1" y1="12" x2="3" y2="12" />
+                            <line x1="21" y1="12" x2="23" y2="12" />
+                            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+                        </svg>
                     </button>
-                    <button type="button" class="theme-btn" data-theme-val="dark" aria-label="Dark mode" aria-pressed="false">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                    <button type="button" class="theme-btn" data-theme-val="dark" aria-label="Dark mode"
+                        aria-pressed="false">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                        </svg>
                     </button>
-                    <button type="button" class="theme-btn" data-theme-val="system" aria-label="System preference" aria-pressed="false">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                    <button type="button" class="theme-btn" data-theme-val="system" aria-label="System preference"
+                        aria-pressed="false">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+                            <line x1="8" y1="21" x2="16" y2="21" />
+                            <line x1="12" y1="17" x2="12" y2="21" />
+                        </svg>
                     </button>
                 </div>
                 <div class="system-status-chip" title="Zero-Trust In-Memory Processing Active">
@@ -76,9 +104,10 @@
                 {% if current_user %}
                 <div class="user-profile-badge">
                     <div class="user-avatar">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                            <circle cx="12" cy="7" r="4"/>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                            <circle cx="12" cy="7" r="4" />
                         </svg>
                     </div>
                     <div class="user-meta">
@@ -90,9 +119,9 @@
                 </div>
                 <a href="{{ url_for('logout') }}" class="btn-nav-logout" title="Sign out of console">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                        <polyline points="16 17 21 12 16 7"/>
-                        <line x1="21" y1="12" x2="9" y2="12"/>
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <polyline points="16 17 21 12 16 7" />
+                        <line x1="21" y1="12" x2="9" y2="12" />
                     </svg>
                     Logout
                 </a>
@@ -109,21 +138,21 @@
 
         <!-- Flash Alerts -->
         {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                    <div class="auth-alert alert-{{ category }}" style="margin-bottom: 24px;">
-                        <span>{{ message }}</span>
-                    </div>
-                {% endfor %}
-            {% endif %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <div class="auth-alert alert-{{ category }}" style="margin-bottom: 24px;">
+            <span>{{ message }}</span>
+        </div>
+        {% endfor %}
+        {% endif %}
         {% endwith %}
 
         <!-- 1. Profile Overview -->
         <div class="account-section">
             <h2>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                    <circle cx="12" cy="7" r="4"/>
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
                 </svg>
                 Profile Information
             </h2>
@@ -142,11 +171,13 @@
                 </div>
                 <div class="profile-stat-box">
                     <span class="profile-label">Role Classification</span>
-                    <span class="profile-value" style="color:var(--cyan);">{{ current_user.role or 'Security Analyst' }}</span>
+                    <span class="profile-value" style="color:var(--cyan);">{{ current_user.role or 'Security Analyst'
+                        }}</span>
                 </div>
                 <div class="profile-stat-box">
                     <span class="profile-label">Active Subscription Tier</span>
-                    <span class="profile-value" style="text-transform: uppercase; color: var(--primary);">{{ (current_user.plan or 'free') }} Tier</span>
+                    <span class="profile-value" style="text-transform: uppercase; color: var(--primary);">{{
+                        (current_user.plan or 'free') }} Tier</span>
                 </div>
                 <div class="profile-stat-box">
                     <span class="profile-label">Member Since</span>
@@ -158,23 +189,34 @@
                 </div>
                 <div class="profile-stat-box">
                     <span class="profile-label">Threats Quarantined</span>
-                    <span class="profile-value" style="color:var(--red-threat);">{{ user_stats.threats_detected if user_stats else 0 }}</span>
+                    <span class="profile-value" style="color:var(--red-threat);">{{ user_stats.threats_detected if
+                        user_stats else 0 }}</span>
                 </div>
             </div>
 
             <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border-color);">
-                <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 14px; color: var(--text-primary);">Update Profile Details</h3>
-                <form action="{{ url_for('update_profile') }}" method="POST" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: flex-end;">
+                <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 14px; color: var(--text-primary);">
+                    Update Profile Details</h3>
+                <form action="{{ url_for('update_profile') }}" method="POST"
+                    style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: flex-end;">
                     <div class="form-group">
-                        <label style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; display: block;">Full Name</label>
-                        <input type="text" name="full_name" class="cyber-input" value="{{ current_user.full_name or '' }}" placeholder="e.g. John Doe" maxlength="150">
+                        <label
+                            style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; display: block;">Full
+                            Name</label>
+                        <input type="text" name="full_name" class="cyber-input"
+                            value="{{ current_user.full_name or '' }}" placeholder="e.g. John Doe" maxlength="150">
                     </div>
                     <div class="form-group">
-                        <label style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; display: block;">Analyst Role / Department</label>
-                        <input type="text" name="role" class="cyber-input" value="{{ current_user.role or 'Security Analyst' }}" placeholder="e.g. Incident Response Lead" maxlength="50">
+                        <label
+                            style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; display: block;">Analyst
+                            Role / Department</label>
+                        <input type="text" name="role" class="cyber-input"
+                            value="{{ current_user.role or 'Security Analyst' }}"
+                            placeholder="e.g. Incident Response Lead" maxlength="50">
                     </div>
                     <div>
-                        <button type="submit" class="btn-primary" style="padding: 9px 20px; font-size: 0.88rem;">Save Profile</button>
+                        <button type="submit" class="btn-primary" style="padding: 9px 20px; font-size: 0.88rem;">Save
+                            Profile</button>
                     </div>
                 </form>
             </div>
@@ -184,42 +226,65 @@
         <div class="account-section">
             <h2>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                    <polygon
+                        points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
                 </svg>
                 Subscription Plan &amp; Daily Scan Usage
             </h2>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px;">
-                <div style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 22px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                        <span style="font-size: 0.82rem; font-family: var(--font-mono); text-transform: uppercase; color: var(--text-muted); font-weight: 700;">Active Plan</span>
-                        <span style="background: #e0f2fe; color: #0284c7; padding: 3px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 800; text-transform: uppercase;">{{ (plan_usage.plan if plan_usage else 'free') }} Tier</span>
+                <div
+                    style="background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 22px;">
+                    <div
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                        <span
+                            style="font-size: 0.82rem; font-family: var(--font-mono); text-transform: uppercase; color: var(--text-muted); font-weight: 700;">Active
+                            Plan</span>
+                        <span
+                            style="background: #e0f2fe; color: #0284c7; padding: 3px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 800; text-transform: uppercase;">{{
+                            (plan_usage.plan if plan_usage else 'free') }} Tier</span>
                     </div>
                     <div style="font-size: 1.4rem; font-weight: 800; color: var(--text-primary); margin-bottom: 6px;">
-                        {{ plan_usage.scans_today if plan_usage else 0 }} / {{ plan_usage.daily_limit if plan_usage else 50 }}
-                        <span style="font-size: 0.85rem; font-weight: 500; color: var(--text-muted);">scans used today</span>
+                        {{ plan_usage.scans_today if plan_usage else 0 }} / {{ plan_usage.daily_limit if plan_usage else
+                        50 }}
+                        <span style="font-size: 0.85rem; font-weight: 500; color: var(--text-muted);">scans used
+                            today</span>
                     </div>
-                    
-                    {% set percent = ((plan_usage.scans_today / plan_usage.daily_limit) * 100) if (plan_usage and plan_usage.daily_limit > 0) else 0 %}
-                    <div style="width: 100%; height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin: 12px 0;">
-                        <div style="width: {{ [percent, 100]|min }}%; height: 100%; background: {% if percent >= 90 %}var(--red-threat){% else %}var(--primary){% endif %}; transition: width 0.3s ease;"></div>
+
+                    {% set percent = ((plan_usage.scans_today / plan_usage.daily_limit) * 100) if (plan_usage and
+                    plan_usage.daily_limit > 0) else 0 %}
+                    <div
+                        style="width: 100%; height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin: 12px 0;">
+                        <div
+                            style="width: {{ [percent, 100]|min }}%; height: 100%; background: {% if percent >= 90 %}var(--red-threat){% else %}var(--primary){% endif %}; transition: width 0.3s ease;">
+                        </div>
                     </div>
                     <p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0;">
-                        <strong>{{ plan_usage.remaining_today if plan_usage else 50 }}</strong> scans remaining before daily midnight UTC reset.
+                        <strong>{{ plan_usage.remaining_today if plan_usage else 50 }}</strong> scans remaining before
+                        daily midnight UTC reset.
                     </p>
                 </div>
 
-                <div style="background: #ffffff; border: 1px dashed var(--primary); border-radius: var(--radius-md); padding: 22px; display: flex; flex-direction: column; justify-content: space-between;">
+                <div
+                    style="background: #ffffff; border: 1px dashed var(--primary); border-radius: var(--radius-md); padding: 22px; display: flex; flex-direction: column; justify-content: space-between;">
                     <div>
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                            <span style="font-weight: 800; color: var(--text-primary); font-size: 1.05rem;">Pro Tier (Future Upgrade)</span>
-                            <span style="background: #fef3c7; color: #b45309; padding: 2px 8px; border-radius: 10px; font-size: 0.72rem; font-weight: 700;">Coming Soon</span>
+                        <div
+                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <span style="font-weight: 800; color: var(--text-primary); font-size: 1.05rem;">Pro Tier
+                                (Future Upgrade)</span>
+                            <span
+                                style="background: #fef3c7; color: #b45309; padding: 2px 8px; border-radius: 10px; font-size: 0.72rem; font-weight: 700;">Coming
+                                Soon</span>
                         </div>
-                        <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.5;">
-                            Prepared architecture for enterprise workflows: Up to 5,000 scans/day, priority forensic queues, extended 365-day retention, and direct API access.
+                        <p
+                            style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.5;">
+                            Prepared architecture for enterprise workflows: Up to 5,000 scans/day, priority forensic
+                            queues, extended 365-day retention, and direct API access.
                         </p>
                     </div>
                     <div>
-                        <button type="button" class="btn-secondary" style="width: 100%; font-size: 0.85rem; padding: 8px; cursor: default; opacity: 0.8;" disabled>
+                        <button type="button" class="btn-secondary"
+                            style="width: 100%; font-size: 0.85rem; padding: 8px; cursor: default; opacity: 0.8;"
+                            disabled>
                             Upgrade to Pro (Coming Soon)
                         </button>
                     </div>
@@ -231,8 +296,8 @@
         <div class="account-section">
             <h2>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                 </svg>
                 Privacy &amp; Security Preferences
             </h2>
@@ -240,10 +305,12 @@
                 <div class="toggle-switch-row">
                     <div class="toggle-info">
                         <h4>Zero-Trust URL Defanging & Link Quarantine</h4>
-                        <p>Automatically rewrite all detected hyperlinks into quarantined safe text (e.g. <code>hxxp://example[.]com</code>) to prevent accidental execution.</p>
+                        <p>Automatically rewrite all detected hyperlinks into quarantined safe text (e.g.
+                            <code>hxxp://example[.]com</code>) to prevent accidental execution.</p>
                     </div>
                     <label class="switch">
-                        <input type="checkbox" name="auto_quarantine_links" {% if privacy_settings.get('auto_quarantine_links', True) %}checked{% endif %}>
+                        <input type="checkbox" name="auto_quarantine_links" {% if
+                            privacy_settings.get('auto_quarantine_links', True) %}checked{% endif %}>
                         <span class="slider"></span>
                     </label>
                 </div>
@@ -251,10 +318,12 @@
                 <div class="toggle-switch-row">
                     <div class="toggle-info">
                         <h4>Forensic Metadata Sanitization</h4>
-                        <p>Strip sensitive geographical GPS coordinates and camera device serials from uploaded images/audio prior to permanent forensic logging.</p>
+                        <p>Strip sensitive geographical GPS coordinates and camera device serials from uploaded
+                            images/audio prior to permanent forensic logging.</p>
                     </div>
                     <label class="switch">
-                        <input type="checkbox" name="sanitize_metadata" {% if privacy_settings.get('sanitize_metadata', True) %}checked{% endif %}>
+                        <input type="checkbox" name="sanitize_metadata" {% if privacy_settings.get('sanitize_metadata',
+                            True) %}checked{% endif %}>
                         <span class="slider"></span>
                     </label>
                 </div>
@@ -265,17 +334,23 @@
                         <p>Define automated data lifecycle rules for historical forensic reports.</p>
                     </div>
                     <div>
-                        <select name="retention_days" class="cyber-input" style="width: auto; padding: 6px 12px; font-size: 0.85rem;">
-                            <option value="30" {% if privacy_settings.get('retention_days') == 30 %}selected{% endif %}>30 Days</option>
-                            <option value="90" {% if privacy_settings.get('retention_days', 90) == 90 %}selected{% endif %}>90 Days (Recommended)</option>
-                            <option value="365" {% if privacy_settings.get('retention_days') == 365 %}selected{% endif %}>1 Year</option>
-                            <option value="0" {% if privacy_settings.get('retention_days') == 0 %}selected{% endif %}>Indefinite Retention</option>
+                        <select name="retention_days" class="cyber-input"
+                            style="width: auto; padding: 6px 12px; font-size: 0.85rem;">
+                            <option value="30" {% if privacy_settings.get('retention_days')==30 %}selected{% endif %}>30
+                                Days</option>
+                            <option value="90" {% if privacy_settings.get('retention_days', 90)==90 %}selected{% endif
+                                %}>90 Days (Recommended)</option>
+                            <option value="365" {% if privacy_settings.get('retention_days')==365 %}selected{% endif %}>
+                                1 Year</option>
+                            <option value="0" {% if privacy_settings.get('retention_days')==0 %}selected{% endif %}>
+                                Indefinite Retention</option>
                         </select>
                     </div>
                 </div>
 
                 <div style="margin-top: 20px;">
-                    <button type="submit" class="btn-primary" style="padding: 10px 22px;">Save Privacy Preferences</button>
+                    <button type="submit" class="btn-primary" style="padding: 10px 22px;">Save Privacy
+                        Preferences</button>
                 </div>
             </form>
         </div>
@@ -284,18 +359,21 @@
         <div class="account-section">
             <h2>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+                    <path
+                        d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
                 </svg>
                 Password Security
             </h2>
             <form action="{{ url_for('change_password') }}" method="POST">
                 <div class="form-group" style="margin-bottom: 16px;">
                     <label>Current Password</label>
-                    <input type="password" name="current_password" class="cyber-input" placeholder="Enter current password" required>
+                    <input type="password" name="current_password" class="cyber-input"
+                        placeholder="Enter current password" required>
                 </div>
                 <div class="form-group" style="margin-bottom: 16px;">
                     <label>New Password (min 6 characters)</label>
-                    <input type="password" name="new_password" class="cyber-input" placeholder="Enter robust new password" minlength="6" required>
+                    <input type="password" name="new_password" class="cyber-input"
+                        placeholder="Enter robust new password" minlength="6" required>
                 </div>
                 <button type="submit" class="btn-primary" style="padding: 10px 22px;">Update Password</button>
             </form>
@@ -305,20 +383,22 @@
         <div class="account-section">
             <h2>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <polyline points="7 10 12 15 17 10"/>
-                    <line x1="12" y1="15" x2="12" y2="3"/>
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
                 Data Portability & Audit Archive
             </h2>
             <p style="color: var(--text-secondary); margin-bottom: 16px; font-size: 0.9rem;">
-                Download an export package of your complete scan history, quarantined threats, indicators, and profile settings in JSON format for external SIEM integration or compliance.
+                Download an export package of your complete scan history, quarantined threats, indicators, and profile
+                settings in JSON format for external SIEM integration or compliance.
             </p>
-            <a href="{{ url_for('export_data') }}" class="btn-table-action" style="padding: 10px 20px; font-size: 0.9rem; text-decoration: none; display: inline-flex; align-items: center; gap: 8px;">
+            <a href="{{ url_for('export_data') }}" class="btn-table-action"
+                style="padding: 10px 20px; font-size: 0.9rem; text-decoration: none; display: inline-flex; align-items: center; gap: 8px;">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <polyline points="7 10 12 15 17 10"/>
-                    <line x1="12" y1="15" x2="12" y2="3"/>
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
                 Export All My Data (JSON)
             </a>
@@ -328,23 +408,28 @@
         <div class="account-section danger-zone">
             <h2>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-                    <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/>
-                    <line x1="12" y1="8" x2="12" y2="12"/>
-                    <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
                 </svg>
                 Danger Zone
             </h2>
             <p style="color: var(--text-secondary); margin-bottom: 14px; font-size: 0.9rem;">
-                Irreversible actions. You may purge your historical forensic logs independently without destroying your analyst account, or permanently erase your user profile and all associated data.
+                Irreversible actions. You may purge your historical forensic logs independently without destroying your
+                analyst account, or permanently erase your user profile and all associated data.
             </p>
             <div class="danger-actions">
-                <form action="{{ url_for('clear_history') }}" method="POST" onsubmit="return confirm('Wipe scan history? All past threat investigations will be permanently erased. Your account will remain active.');">
-                    <button type="submit" class="btn-secondary" style="border-color: rgba(255, 51, 102, 0.4); color: var(--red-threat);">
+                <form action="{{ url_for('clear_history') }}" method="POST"
+                    onsubmit="return confirm('Wipe scan history? All past threat investigations will be permanently erased. Your account will remain active.');">
+                    <button type="submit" class="btn-secondary"
+                        style="border-color: rgba(255, 51, 102, 0.4); color: var(--red-threat);">
                         Clear Scan History Only
                     </button>
                 </form>
-                <form action="{{ url_for('delete_account') }}" method="POST" onsubmit="return confirm('Are you absolutely sure you want to permanently delete your account and all scan history? This action cannot be reversed.');">
-                    <button type="submit" class="btn-primary" style="background: var(--red-threat); border-color: var(--red-threat); color: white;">
+                <form action="{{ url_for('delete_account') }}" method="POST"
+                    onsubmit="return confirm('Are you absolutely sure you want to permanently delete your account and all scan history? This action cannot be reversed.');">
+                    <button type="submit" class="btn-primary"
+                        style="background: var(--red-threat); border-color: var(--red-threat); color: white;">
                         Delete Account Permanently
                     </button>
                 </form>
@@ -355,4 +440,5 @@
     <!-- Temporary College Evaluation Credits Footer (Easy Removal) -->
     {% include 'footer.html' %}
 </body>
+
 </html>

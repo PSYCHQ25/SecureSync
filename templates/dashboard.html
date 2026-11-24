@@ -479,6 +479,60 @@
                 <!-- Populated Threat Report State -->
                 <div class="report-content hidden" id="result-state">
 
+                    <!-- 1. Simple Hero Result (Understandable in 5 Seconds) -->
+                    <div class="simple-result-hero" id="simple-result-hero">
+                        <div class="simple-hero-main">
+                            <span class="simple-hero-icon" id="simple-hero-icon">✔</span>
+                            <div class="simple-hero-content">
+                                <h2 class="simple-hero-title" id="simple-hero-title">SAFE – No major threat found</h2>
+                                <div class="simple-hero-meta">
+                                    <span class="simple-risk-pill" id="simple-risk-pill">Low Risk</span>
+                                    <span class="simple-scan-ref" id="simple-scan-ref">Scan ID: <strong id="simple-scan-id-text">SCN-STANDBY</strong></span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Payment Verification Notice (For Payment Screenshots) -->
+                    <div class="simple-payment-card hidden" id="simple-payment-card">
+                        <div class="simple-payment-icon">💳</div>
+                        <div class="simple-payment-body">
+                            <strong class="simple-payment-title">Payment Verification Notice:</strong>
+                            <p class="simple-payment-text" id="simple-payment-text">This image appears to show a successful payment, but SecureSync cannot confirm whether money was actually transferred.</p>
+                            <p class="simple-payment-warning" id="simple-payment-warning" style="display:none;"></p>
+                        </div>
+                    </div>
+
+                    <!-- 2. Everyday Language Explanation (The 3 Core Questions) -->
+                    <div class="everyday-explanation-container" id="everyday-explanation-container">
+                        <!-- What did we find? -->
+                        <div class="everyday-card">
+                            <div class="everyday-card-header">
+                                <span class="everyday-card-icon">🔍</span>
+                                <span class="everyday-card-title">What did we find?</span>
+                            </div>
+                            <p class="everyday-card-body" id="everyday-what-found">We checked this content and found no signs of malicious activity or deception.</p>
+                        </div>
+
+                        <!-- Why are we showing this result? -->
+                        <div class="everyday-card">
+                            <div class="everyday-card-header">
+                                <span class="everyday-card-icon">💡</span>
+                                <span class="everyday-card-title">Why are we showing this result?</span>
+                            </div>
+                            <p class="everyday-card-body" id="everyday-why-result">The structure, links, and content match normal safe patterns with no suspicious indicators.</p>
+                        </div>
+
+                        <!-- What should you do? -->
+                        <div class="everyday-card everyday-card-action">
+                            <div class="everyday-card-header">
+                                <span class="everyday-card-icon">🛡️</span>
+                                <span class="everyday-card-title">What should you do?</span>
+                            </div>
+                            <p class="everyday-card-body" id="everyday-what-to-do">You can continue, but remain careful when sharing sensitive information.</p>
+                        </div>
+                    </div>
+
                     <!-- Scanned Image Preview (image modality only, populated by JS) -->
                     <div id="result-image-preview" style="display:none; text-align:center; margin-bottom:14px;">
                         <img id="result-image-thumb" src="" alt="Scanned image"
@@ -488,253 +542,8 @@
                              style="font-size:0.78rem; color:var(--text-muted); margin-top:5px;"></div>
                     </div>
 
-                    <!-- Scan Reference ID Banner -->
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
-                        <div class="scan-id-badge" id="scan-id-display">
-                            <span>SCAN REF:</span>
-                            <strong id="scan-id-text">SCN-STANDBY</strong>
-                            <button type="button" class="copy-btn" id="btn-copy-scan-id" title="Copy Scan ID">📋</button>
-                        </div>
-                        <div id="target-asset-name" style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted);">
-                            Target: Message Payload
-                        </div>
-                    </div>
-
-                    <!-- Primary Verdict Alert Banner -->
-                    <div class="alert-banner" id="primary-banner">
-                        <div class="banner-icon" id="banner-icon"></div>
-                        <div class="banner-text">
-                            <h3 id="banner-heading">Analyzing...</h3>
-                            <p id="banner-subtext">Awaiting evaluation...</p>
-                        </div>
-                    </div>
-
-                    <!-- Risk Metrics Grid -->
-                    <div class="metrics-grid">
-                        <div class="metric-card">
-                            <span class="metric-label">Threat Classification</span>
-                            <div class="metric-highlight" id="result-classification">--</div>
-                        </div>
-
-                        <div class="metric-card">
-                            <span class="metric-label">Threat Category</span>
-                            <div class="metric-highlight" id="result-threat-category" style="font-size: 1.05rem; word-break: break-word;">--</div>
-                        </div>
-
-                        <div class="metric-card">
-                            <span class="metric-label">Threat Score &amp; Confidence</span>
-                            <div class="metric-highlight" id="result-confidence">--%</div>
-                            <div class="progress-track">
-                                <div class="progress-fill" id="confidence-bar"></div>
-                            </div>
-                        </div>
-
-                        <div class="metric-card">
-                            <span class="metric-label">Risk Severity Level</span>
-                            <span class="risk-badge" id="result-risk">--</span>
-                        </div>
-                    </div>
-
-                    <!-- Recommended Action Directive Box -->
-                    <div class="recommended-action-box" id="recommended-action-box">
-                        <div class="action-heading">
-                            <span>Recommended Action</span>
-                        </div>
-                        <p class="action-text" id="recommended-action-text">--</p>
-                    </div>
-
-                    <!-- Probability Distribution Bar (Text Mode) -->
-                    <div class="probability-section" id="probability-section">
-                        <div class="prob-header">
-                            <span class="prob-title">Neural Decision Balance</span>
-                            <span class="prob-ratio" id="prob-ratio-text">Legitimate: --% | Scam: --%</span>
-                        </div>
-                        <div class="dual-bar">
-                            <div class="bar-segment bar-legit" id="prob-legit-bar"></div>
-                            <div class="bar-segment bar-scam" id="prob-scam-bar"></div>
-                        </div>
-                    </div>
-
-                    <!-- Technical Forensics Details (Entropy, Hashes, Codecs) -->
-                    <div class="section-container" id="technical-forensics-section" style="margin-top: 18px;">
-                        <span class="section-title">Technical Asset Forensics</span>
-                        <div class="technical-forensics-grid" id="technical-forensics-grid">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-
-                    <!-- Identified Scam / Forensic Threat Indicators -->
-                    <div class="section-container" style="margin-top: 18px;">
-                        <span class="section-title">Identified Forensic Threat Indicators</span>
-                        <div class="indicators-container" id="indicators-list">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-
-                    <!-- Explainable Risk Assessment: Verification Scope & Boundaries -->
-                    <div class="section-container" id="explainable-scope-section" style="margin-top: 18px;">
-                        <span class="section-title">Forensic Scope &amp; Verification Boundaries</span>
-                        <div class="passport-scope-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
-                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
-                                <span style="font-size: 0.75rem; font-weight: 700; color: #15803d; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
-                                    <span>✓</span> Passed Checks
-                                </span>
-                                <ul id="explainable-checks-passed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
-                                    <!-- Populated dynamically -->
-                                </ul>
-                            </div>
-                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
-                                <span style="font-size: 0.75rem; font-weight: 700; color: #b91c1c; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
-                                    <span>⚠</span> Flagged Risk Anomalies
-                                </span>
-                                <ul id="explainable-checks-flagged" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
-                                    <!-- Populated dynamically -->
-                                </ul>
-                            </div>
-                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
-                                <span style="font-size: 0.75rem; font-weight: 700; color: #b45309; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
-                                    <span>⚪</span> Operational Boundaries (Unperformed)
-                                </span>
-                                <ul id="explainable-checks-unperformed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
-                                    <!-- Populated dynamically -->
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Safe Link Inspector: Quarantined Hyperlinks -->
-                    <div class="section-container hidden" id="links-section" style="margin-top: 18px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
-                            <span class="section-title" style="margin-bottom: 0;">Safe Link Inspector · Zero-Trust Hyperlink Forensics</span>
-                            <span class="flag-badge flag-info" style="font-size: 0.72rem;">🔒 Static SSRF-Protected · Never Auto-Opened</span>
-                        </div>
-                        <div id="links-unverified-warning" style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px; font-size: 0.76rem; color: #b45309;">
-                            <strong>Zero-Trust Static Policy:</strong> Links are statically quarantined and defanged. Under SSRF defenses, external destinations are never dynamically crawled or resolved; unverified status does not guarantee destination safety.
-                        </div>
-                        <div class="links-list" id="links-container">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-
-                    <!-- Explainability Reasons -->
-                    <div class="section-container" style="margin-top: 18px;">
-                        <span class="section-title">Why Flagged: Detection Reasons &amp; Algorithmic Insights</span>
-                        <ul class="reasons-list" id="reasons-list">
-                            <!-- Populated dynamically -->
-                        </ul>
-                    </div>
-
-                    <!-- SecureSync Trust Passport & Forensic Evidence Record -->
-                    <div class="section-container" id="trust-passport-section" style="margin-top: 22px; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 18px 20px; background: var(--bg-surface);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
-                            <div style="display: flex; align-items: center; gap: 8px;">
-                                <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: var(--primary-light); color: var(--primary);">
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2">
-                                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                                        <polyline points="9 12 11 14 15 10"/>
-                                    </svg>
-                                </span>
-                                <span style="font-weight: 700; font-size: 0.95rem; color: var(--text-primary);">SecureSync Trust Passport</span>
-                            </div>
-                            <span class="flag-badge flag-info" style="font-weight: 600;" id="passport-status-badge">
-                                🔒 Digitally Signed &amp; Tamper-Evident
-                            </span>
-                        </div>
-
-                        <!-- Asset Fingerprint & Metadata Card -->
-                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px;">
-                            <div class="tech-metric-card" style="padding: 10px 12px;">
-                                <span class="tech-metric-label">Passport ID</span>
-                                <span class="tech-metric-val" id="passport-id-val" style="font-size: 0.82rem; font-family: var(--font-mono); color: var(--primary);">--</span>
-                            </div>
-                            <div class="tech-metric-card" style="padding: 10px 12px;">
-                                <span class="tech-metric-label">Target Asset</span>
-                                <span class="tech-metric-val" id="passport-filename-val" style="font-size: 0.82rem;">--</span>
-                            </div>
-                            <div class="tech-metric-card" style="padding: 10px 12px;">
-                                <span class="tech-metric-label">Asset Format &amp; Size</span>
-                                <span class="tech-metric-val" id="passport-format-val" style="font-size: 0.82rem;">--</span>
-                            </div>
-                            <div class="tech-metric-card" style="padding: 10px 12px;">
-                                <span class="tech-metric-label">Issued At (UTC)</span>
-                                <span class="tech-metric-val" id="passport-timestamp-val" style="font-size: 0.82rem;">--</span>
-                            </div>
-                        </div>
-
-                        <!-- SHA-256 Cryptographic Fingerprint -->
-                        <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 14px;">
-                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                                <span style="font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">SHA-256 Payload Fingerprint</span>
-                                <button type="button" class="copy-btn" id="btn-copy-sha256" title="Copy SHA-256" style="padding: 2px 6px; font-size: 0.75rem;">📋 Copy</button>
-                            </div>
-                            <div id="passport-sha256-val" style="font-family: var(--font-mono); font-size: 0.78rem; word-break: break-all; color: var(--text-primary);">
-                                --
-                            </div>
-                            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 4px;">
-                                ℹ Cryptographic fingerprint validates payload transmission integrity; it does not attest to asset authenticity or benign intent.
-                            </div>
-                        </div>
-
-                        <!-- Checks Performed vs Boundaries Grid -->
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;" class="passport-scope-grid">
-                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
-                                <span style="font-size: 0.75rem; font-weight: 700; color: #15803d; text-transform: uppercase; display: block; margin-bottom: 6px;">
-                                    ✓ Forensic Checks Performed
-                                </span>
-                                <ul id="passport-checks-performed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
-                                    <!-- Populated dynamically -->
-                                </ul>
-                            </div>
-                            <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
-                                <span style="font-size: 0.75rem; font-weight: 700; color: #b45309; text-transform: uppercase; display: block; margin-bottom: 6px;">
-                                    ⚠ Operational Boundaries (Unperformed)
-                                </span>
-                                <ul id="passport-checks-not-performed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
-                                    <!-- Populated dynamically -->
-                                </ul>
-                            </div>
-                        </div>
-
-                        <!-- Digital Signature & Verification Link Block -->
-                        <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 14px; gap: 10px; flex-wrap: wrap;">
-                            <div style="flex: 1; min-width: 220px;">
-                                <div style="font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
-                                    Digital Signature (HMAC-SHA256)
-                                </div>
-                                <div id="passport-sig-val" style="font-family: var(--font-mono); font-size: 0.75rem; word-break: break-all; color: var(--text-secondary);">
-                                    --
-                                </div>
-                            </div>
-                            <div>
-                                <a id="btn-verify-passport-link" href="/verify" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="padding: 6px 14px; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
-                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                                    </svg>
-                                    Verify Report
-                                </a>
-                            </div>
-                        </div>
-
-                        <!-- Data Privacy Commitment -->
-                        <div style="margin-top: 10px; font-size: 0.73rem; color: var(--text-muted); line-height: 1.5;">
-                            <strong>Privacy &amp; Data Governance:</strong> Zero Permanent Asset Storage — All binary payloads are evaluated transiently in-memory and immediately destroyed. Neither raw visual nor audio files are persisted.
-                        </div>
-                    </div>
-
-                    <!-- Evidence Timeline: Chronological Scan Milestones -->
-                    <div class="section-container" id="evidence-timeline-section" style="margin-top: 22px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 6px;">
-                            <span class="section-title" style="margin-bottom: 0;">Evidence Timeline · Chronological Forensic Milestones</span>
-                            <span class="panel-badge" style="font-size: 0.72rem;">User-Isolated Audit Trail</span>
-                        </div>
-                        <div class="forensic-timeline" id="evidence-timeline-list" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 18px 20px 18px 36px;">
-                            <!-- Populated dynamically -->
-                        </div>
-                    </div>
-
-                    <!-- Commercial Action Bar: Download PDF & Export JSON -->
-                    <div class="action-bar-report">
+                    <!-- Quick Action Bar: Download PDF & Export JSON -->
+                    <div class="action-bar-report" style="margin-top: 4px; margin-bottom: 8px;">
                         <button type="button" class="btn-download-pdf" id="btn-download-pdf">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -751,6 +560,365 @@
                             Export JSON
                         </button>
                     </div>
+
+                    <!-- 3. Technical Details (Expandable for Advanced Users) -->
+                    <details class="technical-details-toggle" id="technical-details-toggle">
+                        <summary class="technical-details-summary">
+                            <span class="technical-summary-title">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="3"/>
+                                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                                </svg>
+                                Technical Details (Advanced Forensics)
+                            </span>
+                            <span class="technical-summary-hint">Click to expand raw forensic metrics &amp; signatures</span>
+                        </summary>
+
+                        <div class="technical-details-content" style="margin-top: 14px;">
+                            <!-- Scan Reference ID Banner -->
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+                                <div class="scan-id-badge" id="scan-id-display">
+                                    <span>SCAN REF:</span>
+                                    <strong id="scan-id-text">SCN-STANDBY</strong>
+                                    <button type="button" class="copy-btn" id="btn-copy-scan-id" title="Copy Scan ID">📋</button>
+                                </div>
+                                <div id="target-asset-name" style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted);">
+                                    Target: Message Payload
+                                </div>
+                            </div>
+
+                            <!-- Primary Verdict Alert Banner -->
+                            <div class="alert-banner" id="primary-banner">
+                                <div class="banner-icon" id="banner-icon"></div>
+                                <div class="banner-text">
+                                    <h3 id="banner-heading">Analyzing...</h3>
+                                    <p id="banner-subtext">Awaiting evaluation...</p>
+                                </div>
+                            </div>
+
+                            <!-- Risk Metrics Grid -->
+                            <div class="metrics-grid">
+                                <div class="metric-card">
+                                    <span class="metric-label">Threat Classification</span>
+                                    <div class="metric-highlight" id="result-classification">--</div>
+                                </div>
+
+                                <div class="metric-card">
+                                    <span class="metric-label">Threat Category</span>
+                                    <div class="metric-highlight" id="result-threat-category" style="font-size: 1.05rem; word-break: break-word;">--</div>
+                                </div>
+
+                                <div class="metric-card">
+                                    <span class="metric-label">Threat Score &amp; Confidence</span>
+                                    <div class="metric-highlight" id="result-confidence">--%</div>
+                                    <div class="progress-track">
+                                        <div class="progress-fill" id="confidence-bar"></div>
+                                    </div>
+                                </div>
+
+                                <div class="metric-card">
+                                    <span class="metric-label">Risk Severity Level</span>
+                                    <span class="risk-badge" id="result-risk">--</span>
+                                </div>
+                            </div>
+
+                            <!-- Recommended Action Directive Box -->
+                            <div class="recommended-action-box" id="recommended-action-box">
+                                <div class="action-heading">
+                                    <span>Recommended Action</span>
+                                </div>
+                                <p class="action-text" id="recommended-action-text">--</p>
+                            </div>
+
+                            <!-- Probability Distribution Bar (Text Mode) -->
+                            <div class="probability-section" id="probability-section">
+                                <div class="prob-header">
+                                    <span class="prob-title">Neural Decision Balance</span>
+                                    <span class="prob-ratio" id="prob-ratio-text">Legitimate: --% | Scam: --%</span>
+                                </div>
+                                <div class="dual-bar">
+                                    <div class="bar-segment bar-legit" id="prob-legit-bar"></div>
+                                    <div class="bar-segment bar-scam" id="prob-scam-bar"></div>
+                                </div>
+                            </div>
+
+                            <!-- Payment Receipt Fraud Analysis (Modality: Image, visible when receipt detected) -->
+                            <div class="section-container hidden" id="payment-receipt-section" style="margin-top: 18px; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 18px 20px; background: var(--bg-surface);">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: rgba(59, 130, 246, 0.15); color: #2563eb; font-size: 16px;">
+                                            💳
+                                        </span>
+                                        <span style="font-weight: 700; font-size: 0.95rem; color: var(--text-primary);">Payment Receipt Fraud Analysis</span>
+                                    </div>
+                                    <span class="flag-badge" id="receipt-fraud-badge">--</span>
+                                </div>
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 14px;">
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Detected Platform</span>
+                                        <span class="tech-metric-val" id="receipt-platform-val">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Extracted Amount</span>
+                                        <span class="tech-metric-val" id="receipt-amount-val" style="font-weight: 700; color: var(--primary);">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">UPI Reference / UTR</span>
+                                        <span class="tech-metric-val" id="receipt-ref-val" style="font-family: var(--font-mono); font-size: 0.8rem;">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Recipient Payee</span>
+                                        <span class="tech-metric-val" id="receipt-payee-val" style="font-size: 0.82rem;">--</span>
+                                    </div>
+                                </div>
+                                <div id="receipt-fraud-indicators-box" style="margin-bottom: 12px;"></div>
+                                <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius-sm); padding: 10px 14px; font-size: 0.76rem; color: #b45309; line-height: 1.5;">
+                                    <strong>⚠️ Mandatory Bank Verification Notice:</strong> Visual forensic analysis inspects image structure, typography, and reference consistency for signs of fabrication or alteration. A screenshot cannot verify that funds were actually transferred or settled. Genuine transaction confirmation requires direct verification through an authorized banking channel, merchant dashboard, or payment aggregator API.
+                                </div>
+                            </div>
+
+                            <!-- AI-Generated Image Assessment (Modality: Image, visible when pixel AI scan runs) -->
+                            <div class="section-container hidden" id="ai-image-section" style="margin-top: 18px; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 18px 20px; background: var(--bg-surface);">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: rgba(168, 85, 247, 0.15); color: #9333ea; font-size: 16px;">
+                                            🤖
+                                        </span>
+                                        <span style="font-weight: 700; font-size: 0.95rem; color: var(--text-primary);">AI-Generated Image Assessment</span>
+                                    </div>
+                                    <span class="flag-badge" id="ai-image-badge">--</span>
+                                </div>
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">AI Generation Probability</span>
+                                        <span class="tech-metric-val" id="ai-prob-val">--%</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Physical Camera Probability</span>
+                                        <span class="tech-metric-val" id="ai-real-prob-val">--%</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Provenance Classification</span>
+                                        <span class="tech-metric-val" id="ai-class-val">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Compression / Sensor Status</span>
+                                        <span class="tech-metric-val" id="ai-manip-val" style="font-size: 0.82rem;">--</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Image Authenticity Assessment (Modality: Image) -->
+                            <div class="section-container hidden" id="image-authenticity-section" style="margin-top: 18px; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 18px 20px; background: var(--bg-surface);">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: rgba(16, 185, 129, 0.15); color: #059669; font-size: 16px;">
+                                            🔍
+                                        </span>
+                                        <span style="font-weight: 700; font-size: 0.95rem; color: var(--text-primary);">Image Authenticity Assessment</span>
+                                    </div>
+                                    <span class="flag-badge" id="img-auth-badge">--</span>
+                                </div>
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Container &amp; Dimensions</span>
+                                        <span class="tech-metric-val" id="img-format-val">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Steganography / Trailing Data</span>
+                                        <span class="tech-metric-val" id="img-stego-val">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Shannon Information Entropy</span>
+                                        <span class="tech-metric-val" id="img-entropy-val">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Metadata / EXIF Tags</span>
+                                        <span class="tech-metric-val" id="img-exif-val">--</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Technical Forensics Details (Entropy, Hashes, Codecs) -->
+                            <div class="section-container" id="technical-forensics-section" style="margin-top: 18px;">
+                                <span class="section-title">Technical Asset Forensics</span>
+                                <div class="technical-forensics-grid" id="technical-forensics-grid">
+                                    <!-- Populated dynamically -->
+                                </div>
+                            </div>
+
+                            <!-- Identified Scam / Forensic Threat Indicators -->
+                            <div class="section-container" style="margin-top: 18px;">
+                                <span class="section-title">Identified Forensic Threat Indicators</span>
+                                <div class="indicators-container" id="indicators-list">
+                                    <!-- Populated dynamically -->
+                                </div>
+                            </div>
+
+                            <!-- Explainable Risk Assessment: Verification Scope & Boundaries -->
+                            <div class="section-container" id="explainable-scope-section" style="margin-top: 18px;">
+                                <span class="section-title">Forensic Scope &amp; Verification Boundaries</span>
+                                <div class="passport-scope-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+                                    <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                        <span style="font-size: 0.75rem; font-weight: 700; color: #15803d; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                            <span>✓</span> Passed Checks
+                                        </span>
+                                        <ul id="explainable-checks-passed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                            <!-- Populated dynamically -->
+                                        </ul>
+                                    </div>
+                                    <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                        <span style="font-size: 0.75rem; font-weight: 700; color: #b91c1c; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                            <span>⚠</span> Flagged Risk Anomalies
+                                        </span>
+                                        <ul id="explainable-checks-flagged" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                            <!-- Populated dynamically -->
+                                        </ul>
+                                    </div>
+                                    <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                        <span style="font-size: 0.75rem; font-weight: 700; color: #b45309; text-transform: uppercase; display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                            <span>⚪</span> Operational Boundaries (Unperformed)
+                                        </span>
+                                        <ul id="explainable-checks-unperformed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                            <!-- Populated dynamically -->
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Safe Link Inspector: Quarantined Hyperlinks -->
+                            <div class="section-container hidden" id="links-section" style="margin-top: 18px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
+                                    <span class="section-title" style="margin-bottom: 0;">Safe Link Inspector · Zero-Trust Hyperlink Forensics</span>
+                                    <span class="flag-badge flag-info" style="font-size: 0.72rem;">🔒 Static SSRF-Protected · Never Auto-Opened</span>
+                                </div>
+                                <div id="links-unverified-warning" style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px; font-size: 0.76rem; color: #b45309;">
+                                    <strong>Zero-Trust Static Policy:</strong> Links are statically quarantined and defanged. Under SSRF defenses, external destinations are never dynamically crawled or resolved; unverified status does not guarantee destination safety.
+                                </div>
+                                <div class="links-list" id="links-container">
+                                    <!-- Populated dynamically -->
+                                </div>
+                            </div>
+
+                            <!-- Explainability Reasons -->
+                            <div class="section-container" style="margin-top: 18px;">
+                                <span class="section-title">Why Flagged: Detection Reasons &amp; Algorithmic Insights</span>
+                                <ul class="reasons-list" id="reasons-list">
+                                    <!-- Populated dynamically -->
+                                </ul>
+                            </div>
+
+                            <!-- SecureSync Trust Passport & Forensic Evidence Record -->
+                            <div class="section-container" id="trust-passport-section" style="margin-top: 22px; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 18px 20px; background: var(--bg-surface);">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <span style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: var(--primary-light); color: var(--primary);">
+                                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2">
+                                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                                                <polyline points="9 12 11 14 15 10"/>
+                                            </svg>
+                                        </span>
+                                        <span style="font-weight: 700; font-size: 0.95rem; color: var(--text-primary);">SecureSync Trust Passport</span>
+                                    </div>
+                                    <span class="flag-badge flag-info" style="font-weight: 600;" id="passport-status-badge">
+                                        🔒 Digitally Signed &amp; Tamper-Evident
+                                    </span>
+                                </div>
+
+                                <!-- Asset Fingerprint & Metadata Card -->
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px;">
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Passport ID</span>
+                                        <span class="tech-metric-val" id="passport-id-val" style="font-size: 0.82rem; font-family: var(--font-mono); color: var(--primary);">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Target Asset</span>
+                                        <span class="tech-metric-val" id="passport-filename-val" style="font-size: 0.82rem;">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Asset Format &amp; Size</span>
+                                        <span class="tech-metric-val" id="passport-format-val" style="font-size: 0.82rem;">--</span>
+                                    </div>
+                                    <div class="tech-metric-card" style="padding: 10px 12px;">
+                                        <span class="tech-metric-label">Issued At (UTC)</span>
+                                        <span class="tech-metric-val" id="passport-timestamp-val" style="font-size: 0.82rem;">--</span>
+                                    </div>
+                                </div>
+
+                                <!-- SHA-256 Cryptographic Fingerprint -->
+                                <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 14px;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                                        <span style="font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">SHA-256 Payload Fingerprint</span>
+                                        <button type="button" class="copy-btn" id="btn-copy-sha256" title="Copy SHA-256" style="padding: 2px 6px; font-size: 0.75rem;">📋 Copy</button>
+                                    </div>
+                                    <div id="passport-sha256-val" style="font-family: var(--font-mono); font-size: 0.78rem; word-break: break-all; color: var(--text-primary);">
+                                        --
+                                    </div>
+                                    <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 4px;">
+                                        ℹ Cryptographic fingerprint validates payload transmission integrity; it does not attest to asset authenticity or benign intent.
+                                    </div>
+                                </div>
+
+                                <!-- Checks Performed vs Boundaries Grid -->
+                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;" class="passport-scope-grid">
+                                    <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                        <span style="font-size: 0.75rem; font-weight: 700; color: #15803d; text-transform: uppercase; display: block; margin-bottom: 6px;">
+                                            ✓ Forensic Checks Performed
+                                        </span>
+                                        <ul id="passport-checks-performed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                            <!-- Populated dynamically -->
+                                        </ul>
+                                    </div>
+                                    <div style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px;">
+                                        <span style="font-size: 0.75rem; font-weight: 700; color: #b45309; text-transform: uppercase; display: block; margin-bottom: 6px;">
+                                            ⚠ Operational Boundaries (Unperformed)
+                                        </span>
+                                        <ul id="passport-checks-not-performed" style="font-size: 0.78rem; color: var(--text-secondary); padding-left: 16px; margin: 0; line-height: 1.5;">
+                                            <!-- Populated dynamically -->
+                                        </ul>
+                                    </div>
+                                </div>
+
+                                <!-- Digital Signature & Verification Link Block -->
+                                <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 14px; gap: 10px; flex-wrap: wrap;">
+                                    <div style="flex: 1; min-width: 220px;">
+                                        <div style="font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
+                                            Digital Signature (HMAC-SHA256)
+                                        </div>
+                                        <div id="passport-sig-val" style="font-family: var(--font-mono); font-size: 0.75rem; word-break: break-all; color: var(--text-secondary);">
+                                            --
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <a id="btn-verify-passport-link" href="/verify" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="padding: 6px 14px; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
+                                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                                                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                                                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                                            </svg>
+                                            Verify Report
+                                        </a>
+                                    </div>
+                                </div>
+
+                                <!-- Data Privacy Commitment -->
+                                <div style="margin-top: 10px; font-size: 0.73rem; color: var(--text-muted); line-height: 1.5;">
+                                    <strong>Privacy &amp; Data Governance:</strong> Zero Permanent Asset Storage — All binary payloads are evaluated transiently in-memory and immediately destroyed. Neither raw visual nor audio files are persisted.
+                                </div>
+                            </div>
+
+                            <!-- Evidence Timeline: Chronological Scan Milestones -->
+                            <div class="section-container" id="evidence-timeline-section" style="margin-top: 22px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 6px;">
+                                    <span class="section-title" style="margin-bottom: 0;">Evidence Timeline · Chronological Forensic Milestones</span>
+                                    <span class="panel-badge" style="font-size: 0.72rem;">User-Isolated Audit Trail</span>
+                                </div>
+                                <div class="forensic-timeline" id="evidence-timeline-list" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 18px 20px 18px 36px;">
+                                    <!-- Populated dynamically -->
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                </div>
                 </div>
             </section>
         </div>

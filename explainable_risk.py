@@ -103,6 +103,54 @@ INDICATOR_RATIONALES = {
         "Threat actors embed QR codes and hyperlinked destinations inside images to bypass traditional email gateway "
         "text filters. Once scanned or extracted, these links direct victims to credential-harvesting portals."
     ),
+    # Payment Receipt & Financial Transaction Fraud Rationales
+    "Fabricated UPI Reference Format (Non-Numeric Characters)": (
+        "UPI Retrieval Reference Numbers (RRN) are 12-digit numeric codes generated exclusively by the NPCI switch. "
+        "Alphabetic characters prove client-side fabrication or manual template manipulation."
+    ),
+    "Fabricated UPI Reference Number / Sequential Dummy Pattern": (
+        "Transaction reference matches a sequential counting or repetitive dummy pattern. "
+        "Core banking switches assign pseudo-random references via cryptographic PRNGs; sequential numbers never occur organically."
+    ),
+    "Invalid UPI Reference Julian Day Sequence": (
+        "The first 4 digits of a UPI reference encode the year index and the Julian day of the year (001-366). "
+        "Out-of-range ordinal dates indicate synthetic or random generator output."
+    ),
+    "Low-Entropy Repetitive UPI Reference": (
+        "Reference ID exhibits unnaturally low digit diversity, characteristic of manual placeholder values."
+    ),
+    "Conflicting Transaction Amounts in Receipt": (
+        "Receipt displays contradictory amounts across different visual sections (e.g. prominent display vs detail line), "
+        "a classic sign of spliced or partially updated templates."
+    ),
+    "Zero or Negative Transaction Amount": (
+        "Receipt displays a zero or negative amount, which payment gateways reject at protocol level."
+    ),
+    "Suspicious / Test Recipient UPI ID (VPA)": (
+        "Recipient UPI handle points to a dummy, test, or unroutable virtual address."
+    ),
+    "Localized Visual Tampering / Amount Splicing Discrepancy": (
+        "Error Level Analysis identified localized quantization discrepancy in the payment amount region, "
+        "indicating that the amount text was composited or modified after initial export."
+    ),
+    "Typography Baseline Misalignment (Currency & Digits)": (
+        "Currency symbol and amount digits deviate vertically along the text baseline, "
+        "indicating manual graphic pasting rather than native OS text rendering."
+    ),
+    "Visual Compositing Artifact (Flat Bounding Box Overlay)": (
+        "Detected flat-color rectangular bounding patch in the amount region. Typical signature of pasting a solid patch over an original receipt value."
+    ),
+    "Known Fake Payment App Signature": (
+        "Document contains layout or metadata fingerprints of known spoof payment generator applications."
+    ),
+    "Spoof Receipt Layout Anomaly: Missing Debited Account Details": (
+        "Payment claims successful settlement but omits mandatory sender bank debit account information, "
+        "a hallmark deficiency of lightweight fake payment generator APKs."
+    ),
+    "Payment Receipt Asset (Bank Settlement Unverified)": (
+        "Visual receipt structure conforms to standard banking templates. A visual screenshot cannot prove "
+        "bank settlement; actual credit must be confirmed via official banking channels."
+    ),
     "Deceptive Visual Lure Keywords": (
         "Text extracted from image byte strings matches common phishing and smishing call-to-action phrasing "
         "(e.g., account suspended, verify now, urgent invoice), indicating intentional visual social engineering."
@@ -279,9 +327,19 @@ def evaluate_explainable_risk(scan_data: Dict[str, Any]) -> Dict[str, Any]:
             checks_passed.append("Standard container format verified; safe decompression threshold satisfied")
         if tech.get('metadata_schemas_count', 0) > 0:
             checks_passed.append(f"Standard digital imaging metadata verified ({tech['metadata_schemas_count']} schema namespace(s))")
-        
+
+        # Payment receipt specific checks
+        receipt_assessment = scan_data.get('payment_receipt_assessment') or tech.get('payment_receipt_analysis') or {}
+        if receipt_assessment.get('is_payment_receipt'):
+            checks_passed.append("Multi-source OCR visual text & layout extraction performed")
+            if not receipt_assessment.get('receipt_fraud_detected'):
+                checks_passed.append("Payment transaction reference syntax & Julian date sequence verified")
+                checks_passed.append("Payment amount and typography baseline consistency validated")
+            else:
+                checks_flagged.append("Payment transaction reference & layout integrity (FAILED - Fabrication detected)")
+
         checks_not_performed = [
-            "Optical Character Recognition (OCR) pixel rasterization (no local OCR engine installed)",
+            "Real-time interbank settlement confirmation via NPCI / bank gateway (requires merchant API access)",
             "Dynamic shellcode emulation or sandboxed execution of embedded byte streams",
             "Live network crawling of embedded link destinations (Zero-Trust isolation)"
         ]

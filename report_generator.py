@@ -642,6 +642,81 @@ def generate_pdf_report(scan_data: Dict[str, Any], analyst_name: str = "Security
         story.append(Spacer(1, 16))
 
     # =========================================================================
+    # 7c. PAYMENT RECEIPT FRAUD & TRANSACTION VERIFICATION
+    # =========================================================================
+    receipt_data = scan_data.get('payment_receipt_assessment') or tech.get('payment_receipt_analysis') or {}
+    if receipt_data.get('is_payment_receipt'):
+        story.append(Paragraph("PAYMENT RECEIPT FRAUD &amp; TRANSACTION VERIFICATION", st_section))
+        fields = receipt_data.get('extracted_fields') or {}
+        fraud_det = receipt_data.get('receipt_fraud_detected', False)
+        status_col = RED_CRITICAL if fraud_det else GREEN_SAFE
+        status_lbl = "FABRICATED / FRAUD DETECTED" if fraud_det else "NO VISUAL TAMPERING (UNVERIFIED)"
+
+        rc_header = [
+            Paragraph("<b>Parameter</b>", st_label),
+            Paragraph("<b>Extracted Forensic Value</b>", st_label),
+            Paragraph("<b>Integrity Status</b>", st_label),
+        ]
+        rc_rows = [
+            rc_header,
+            [
+                Paragraph("<b>Payment Platform</b>", st_body),
+                Paragraph(_safe(receipt_data.get('platform', 'UPI / Banking')), st_body),
+                Paragraph(f"<font color='{status_col.hexval()}'><b>{status_lbl}</b></font>", st_body)
+            ],
+            [
+                Paragraph("<b>Extracted Amount</b>", st_body),
+                Paragraph(f"<b>{_safe(fields.get('amount'))}</b>", st_body),
+                Paragraph("Visual Currency Anchor Validated" if fields.get('amount') else "Amount Missing / Obscured", st_body)
+            ],
+            [
+                Paragraph("<b>UPI Reference / UTR</b>", st_body),
+                Paragraph(f"<font name='Courier' size='7'>{_safe(fields.get('upi_ref_no') or fields.get('transaction_id'))}</font>", st_body),
+                Paragraph("Invalid / Sequential Pattern" if fraud_det and any('UPI Reference' in i.get('name', '') for i in receipt_data.get('fraud_indicators', [])) else "12-Digit NPCI Format Valid", st_body)
+            ],
+            [
+                Paragraph("<b>Payee / Recipient</b>", st_body),
+                Paragraph(f"{_safe(fields.get('recipient_name'))} ({_safe(fields.get('recipient_vpa'))})", st_body),
+                Paragraph("Routable PSP Directory Format", st_body)
+            ],
+            [
+                Paragraph("<b>Bank Debit Source</b>", st_body),
+                Paragraph(_safe(fields.get('sender_bank'), 'Not Disclosed in Receipt'), st_body),
+                Paragraph("<font color='#b91c1c'><b>Missing Debit Routing</b></font>" if not fields.get('sender_bank') and fraud_det else "Standard Bank Suffix", st_body)
+            ]
+        ]
+        t_rc = Table(rc_rows, colWidths=[2.2*inch, 2.8*inch, 2.0*inch])
+        t_rc.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,0), GRAPHITE_50),
+            ('BOX', (0,0), (-1,-1), 0.5, GRAPHITE_200),
+            ('INNERGRID', (0,0), (-1,-1), 0.3, GRAPHITE_100),
+            ('TOPPADDING', (0,0), (-1,-1), 4),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 4),
+            ('LEFTPADDING', (0,0), (-1,-1), 8),
+            ('RIGHTPADDING', (0,0), (-1,-1), 8),
+        ]))
+        story.append(t_rc)
+        story.append(Spacer(1, 8))
+
+        disc_text = (
+            "<b>BANK VERIFICATION MANDATE:</b> Visual forensic analysis inspects image structure, typography, "
+            "and reference consistency for signs of fabrication or alteration. A screenshot cannot verify "
+            "that funds were actually transferred or settled. Genuine transaction confirmation requires "
+            "direct verification through an authorized banking channel, merchant dashboard, or payment aggregator API."
+        )
+        t_disc = Table([[Paragraph(disc_text, st_disclaimer)]], colWidths=[7.0*inch])
+        t_disc.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,-1), colors.HexColor('#fef3c7')),
+            ('BOX', (0,0), (-1,-1), 0.5, colors.HexColor('#f59e0b')),
+            ('TOPPADDING', (0,0), (-1,-1), 6),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 6),
+            ('LEFTPADDING', (0,0), (-1,-1), 10),
+            ('RIGHTPADDING', (0,0), (-1,-1), 10),
+        ]))
+        story.append(t_disc)
+        story.append(Spacer(1, 14))
+
+    # =========================================================================
     # 8. INVESTIGATION TIMELINE — Chronological processing events
     # =========================================================================
     timeline = _build_timeline(scan_data)

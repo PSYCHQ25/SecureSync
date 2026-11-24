@@ -921,6 +921,134 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // Helper: Build Simple Everyday Summary for Non-Technical Users (5-Sec Rule)
+    // -------------------------------------------------------------------------
+    function generateSimpleReportSummary(report, modality) {
+        const isThreat = Boolean(report.is_threat || report.is_scam || report.threat_detected);
+        const rawScore = Number(report.risk_score ?? report.confidence ?? 0);
+        const rawLevel = String(report.risk_level || (isThreat ? 'HIGH' : 'LOW')).toUpperCase();
+
+        // 1. Simple Risk Level: Low Risk, Medium Risk, High Risk (unchanged calculations)
+        let simpleRiskLevel = 'Low Risk';
+        let simpleRiskClass = 'simple-risk-low';
+        if (rawLevel === 'CRITICAL' || rawLevel === 'HIGH' || rawScore >= 60) {
+            simpleRiskLevel = 'High Risk';
+            simpleRiskClass = 'simple-risk-high';
+        } else if (rawLevel === 'MEDIUM' || (rawScore >= 35 && rawScore < 60)) {
+            simpleRiskLevel = 'Medium Risk';
+            simpleRiskClass = 'simple-risk-medium';
+        }
+
+        // 2. Large Clear Hero Result Banner
+        // GREEN: "SAFE – No major threat found"
+        // RED: "DANGEROUS – Threat detected"
+        // YELLOW: "BE CAREFUL – Something looks suspicious"
+        let heroTitle = 'SAFE – No major threat found';
+        let heroIcon = '✔';
+        let heroClass = 'simple-hero-safe';
+
+        if (isThreat || simpleRiskLevel === 'High Risk') {
+            heroTitle = 'DANGEROUS – Threat detected';
+            heroIcon = '🚨';
+            heroClass = 'simple-hero-threat';
+        } else if (simpleRiskLevel === 'Medium Risk') {
+            heroTitle = 'BE CAREFUL – Something looks suspicious';
+            heroIcon = '⚠️';
+            heroClass = 'simple-hero-warn';
+        }
+
+        // 3. Payment Receipt Checks
+        const rcData = report.payment_receipt_assessment || report.payment_receipt_analysis;
+        const isPayment = Boolean(rcData && rcData.is_payment_receipt);
+        const isPaymentFraud = Boolean(rcData && rcData.receipt_fraud_detected);
+
+        // 4. "What did we find?" (1-2 simple sentences)
+        let whatFound = '';
+        if (isPayment) {
+            if (isPaymentFraud) {
+                whatFound = 'This appears to be an edited or fabricated payment receipt. Several visual details, fonts, or reference numbers look altered.';
+            } else {
+                whatFound = 'We reviewed this payment screenshot. While no visual tampering was found, a screenshot alone cannot verify whether money actually moved.';
+            }
+        } else if (isThreat || simpleRiskLevel === 'High Risk') {
+            const cat = (report.threat_category || 'security threat').toLowerCase();
+            if (cat.includes('phish') || cat.includes('lure')) {
+                whatFound = 'We found deceptive elements commonly used in phishing scams designed to steal login credentials or financial information.';
+            } else if (cat.includes('ai') || cat.includes('deepfake') || cat.includes('synthetic')) {
+                whatFound = 'We detected strong indicators of synthetic or AI-generated manipulation in this content.';
+            } else if (cat.includes('qr') || cat.includes('quish')) {
+                whatFound = 'This QR code contains a suspicious link that may redirect you to an unsafe or deceptive website.';
+            } else {
+                whatFound = `We detected dangerous signs of a scam or manipulated content (${report.threat_category || 'High Risk Threat'}).`;
+            }
+        } else if (simpleRiskLevel === 'Medium Risk') {
+            whatFound = 'We found some unusual patterns or unverified links that require caution, but no confirmed malicious payload.';
+        } else {
+            whatFound = 'We checked this content thoroughly and found no signs of malicious activity, scams, or deception.';
+        }
+
+        // 5. "Why are we showing this result?" (Plain language main reason)
+        let whyResult = '';
+        const reasons = report.why_flagged || report.reasons || report.detection_reasons || [];
+        const firstReason = Array.isArray(reasons) && reasons.length > 0 ? reasons[0] : '';
+
+        if (isPaymentFraud) {
+            whyResult = rcData.primary_fraud_reason || 'The transaction reference format, font spacing, or visual alignment does not match authentic bank receipts.';
+        } else if (isThreat || simpleRiskLevel === 'High Risk') {
+            if (firstReason) {
+                whyResult = firstReason;
+            } else if (report.indicators && report.indicators.length > 0) {
+                whyResult = report.indicators.map(i => (typeof i === 'string' ? i : i.name)).slice(0, 2).join('; ');
+            } else {
+                whyResult = 'Multiple high-risk markers and deception signatures were identified during analysis.';
+            }
+        } else if (simpleRiskLevel === 'Medium Risk') {
+            whyResult = firstReason || 'Some elements could not be fully verified or contain uncommon formatting patterns.';
+        } else {
+            whyResult = 'All structural security checks, formatting patterns, and safety indicators passed with normal clean values.';
+        }
+
+        // Clean up any dense technical terms from whyResult for everyday reading
+        whyResult = whyResult
+            .replace(/Shannon Information Entropy [0-9.]+/gi, 'visual data density')
+            .replace(/FFmpeg|libavformat|EXIF|Steganography/gi, 'file metadata')
+            .replace(/SSRF defenses/gi, 'web safety protection')
+            .replace(/HMAC-SHA256/gi, 'digital seal');
+
+        // 6. "What should you do?" (Clear direct recommendation)
+        let whatToDo = '';
+        if (isPayment) {
+            whatToDo = 'Verify the payment directly inside your official banking or payment app. Never hand over goods or services based only on a screenshot.';
+        } else if (isThreat || simpleRiskLevel === 'High Risk') {
+            if (modality === 'url' || modality === 'qr' || (report.inspected_links && report.inspected_links.length > 0)) {
+                whatToDo = 'Do not click this link or enter your credentials. Delete or report the message immediately.';
+            } else if (modality === 'text') {
+                whatToDo = 'Do not reply, click any links, or share your OTP, password, or bank details.';
+            } else {
+                whatToDo = 'Avoid opening, sharing, or trusting this suspicious file or image.';
+            }
+        } else if (simpleRiskLevel === 'Medium Risk') {
+            whatToDo = 'Proceed with caution. Double-check the source through an independent channel before taking any action.';
+        } else {
+            whatToDo = 'You can continue, but always stay alert when sharing private or sensitive information.';
+        }
+
+        return {
+            heroTitle,
+            heroIcon,
+            heroClass,
+            simpleRiskLevel,
+            simpleRiskClass,
+            whatFound,
+            whyResult,
+            whatToDo,
+            isPayment,
+            isPaymentFraud,
+            fraudReason: isPaymentFraud ? (rcData.primary_fraud_reason || 'Tampering or fabrication indicators detected.') : ''
+        };
+    }
+
     function renderResult(report) {
         lastAnalysisReport = report;
         setLoading(false);
@@ -929,6 +1057,69 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const modality = (report.modality || 'text').toLowerCase();
         const isThreat = report.is_threat || report.is_scam;
+
+        // Simple Everyday Summary (Human-Centric Layer)
+        const simple = generateSimpleReportSummary(report, modality);
+
+        // Update Simple Hero Banner
+        const heroEl = document.getElementById('simple-result-hero');
+        const heroTitleEl = document.getElementById('simple-hero-title');
+        const heroIconEl = document.getElementById('simple-hero-icon');
+        const simpleRiskEl = document.getElementById('simple-risk-pill');
+        const simpleScanIdEl = document.getElementById('simple-scan-id-text');
+
+        if (heroEl) {
+            heroEl.className = `simple-result-hero ${simple.heroClass}`;
+        }
+        if (heroTitleEl) {
+            heroTitleEl.textContent = simple.heroTitle;
+        }
+        if (heroIconEl) {
+            heroIconEl.textContent = simple.heroIcon;
+        }
+        if (simpleRiskEl) {
+            simpleRiskEl.textContent = simple.simpleRiskLevel;
+            simpleRiskEl.className = `simple-risk-pill ${simple.simpleRiskClass}`;
+        }
+        if (simpleScanIdEl) {
+            simpleScanIdEl.textContent = report.scan_id || 'SCN-DONE';
+        }
+
+        // Update Payment Verification Notice
+        const simplePaymentCard = document.getElementById('simple-payment-card');
+        const simplePaymentText = document.getElementById('simple-payment-text');
+        const simplePaymentWarn = document.getElementById('simple-payment-warning');
+
+        if (simplePaymentCard) {
+            if (simple.isPayment) {
+                simplePaymentCard.classList.remove('hidden');
+                if (simplePaymentText) {
+                    simplePaymentText.textContent = "This image appears to show a successful payment, but SecureSync cannot confirm whether money was actually transferred.";
+                }
+                if (simplePaymentWarn) {
+                    if (simple.isPaymentFraud) {
+                        simplePaymentCard.classList.add('payment-fraud-alert');
+                        simplePaymentWarn.style.display = 'block';
+                        simplePaymentWarn.textContent = `⚠️ Warning: ${simple.fraudReason}`;
+                    } else {
+                        simplePaymentCard.classList.remove('payment-fraud-alert');
+                        simplePaymentWarn.style.display = 'none';
+                        simplePaymentWarn.textContent = '';
+                    }
+                }
+            } else {
+                simplePaymentCard.classList.add('hidden');
+            }
+        }
+
+        // Update Everyday 3-Question Cards
+        const whatFoundEl = document.getElementById('everyday-what-found');
+        const whyResultEl = document.getElementById('everyday-why-result');
+        const whatToDoEl = document.getElementById('everyday-what-to-do');
+
+        if (whatFoundEl) whatFoundEl.textContent = simple.whatFound;
+        if (whyResultEl) whyResultEl.textContent = simple.whyResult;
+        if (whatToDoEl) whatToDoEl.textContent = simple.whatToDo;
 
         // Show scanned image preview for image modality (using in-memory file, no server storage)
         const imgPreview = document.getElementById('result-image-preview');
@@ -1033,6 +1224,115 @@ document.addEventListener('DOMContentLoaded', () => {
             if (probScamBar) probScamBar.style.width = `${pScam}%`;
         } else {
             if (probabilitySection) probabilitySection.classList.add('hidden');
+        }
+
+        // Render Separate Assessments for Image Modality (Requirement 9)
+        const paymentReceiptSec = document.getElementById('payment-receipt-section');
+        const aiImageSec = document.getElementById('ai-image-section');
+        const imgAuthSec = document.getElementById('image-authenticity-section');
+
+        // 1. Payment Receipt Fraud Analysis
+        const rcData = report.payment_receipt_assessment || report.payment_receipt_analysis;
+        if (paymentReceiptSec) {
+            if (modality === 'image' && rcData && rcData.is_payment_receipt) {
+                paymentReceiptSec.classList.remove('hidden');
+                const fields = rcData.extracted_fields || {};
+                const fraudDetected = rcData.receipt_fraud_detected;
+
+                const badge = document.getElementById('receipt-fraud-badge');
+                if (badge) {
+                    badge.textContent = fraudDetected
+                        ? `🚨 FABRICATED RECEIPT (${rcData.fraud_risk_score}%)`
+                        : `✔ NO VISUAL TAMPERING (UNVERIFIED)`;
+                    badge.className = fraudDetected ? 'flag-badge flag-alert' : 'flag-badge flag-info';
+                }
+
+                const platEl = document.getElementById('receipt-platform-val');
+                if (platEl) platEl.textContent = rcData.platform || 'UPI / Bank Receipt';
+
+                const amtEl = document.getElementById('receipt-amount-val');
+                if (amtEl) amtEl.textContent = fields.amount || '—';
+
+                const refEl = document.getElementById('receipt-ref-val');
+                if (refEl) refEl.textContent = fields.upi_ref_no || fields.transaction_id || '—';
+
+                const payeeEl = document.getElementById('receipt-payee-val');
+                if (payeeEl) {
+                    const name = fields.recipient_name || '';
+                    const vpa = fields.recipient_vpa ? ` (${fields.recipient_vpa})` : '';
+                    payeeEl.textContent = (name + vpa) || '—';
+                }
+
+                const indBox = document.getElementById('receipt-fraud-indicators-box');
+                if (indBox) {
+                    indBox.innerHTML = '';
+                    const fInds = rcData.fraud_indicators || [];
+                    if (fInds.length > 0) {
+                        fInds.forEach(fi => {
+                            const d = document.createElement('div');
+                            d.style.cssText = 'background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 6px; padding: 8px 12px; margin-bottom: 6px; font-size: 0.8rem;';
+                            d.innerHTML = `<strong style="color: var(--red-threat);">${escapeHTML(fi.name)}:</strong> <span style="color: var(--text-secondary);">${escapeHTML(fi.explanation || '')}</span>`;
+                            indBox.appendChild(d);
+                        });
+                    }
+                }
+            } else {
+                paymentReceiptSec.classList.add('hidden');
+            }
+        }
+
+        // 2. AI-Generated Image Assessment
+        const aiData = report.ai_image_assessment || report.ai_image_analysis;
+        if (aiImageSec) {
+            if (modality === 'image' && aiData) {
+                aiImageSec.classList.remove('hidden');
+                const aiBadge = document.getElementById('ai-image-badge');
+                if (aiBadge) {
+                    aiBadge.textContent = aiData.classification || 'Authentic Assessment';
+                    aiBadge.className = (aiData.classification === 'Likely AI-generated') ? 'flag-badge flag-alert' : 'flag-badge flag-info';
+                }
+                const aiProbEl = document.getElementById('ai-prob-val');
+                if (aiProbEl) aiProbEl.textContent = `${aiData.ai_probability || 0}%`;
+
+                const realProbEl = document.getElementById('ai-real-prob-val');
+                if (realProbEl) realProbEl.textContent = `${aiData.real_probability || 100}%`;
+
+                const classEl = document.getElementById('ai-class-val');
+                if (classEl) classEl.textContent = aiData.classification || 'Likely authentic';
+
+                const manipEl = document.getElementById('ai-manip-val');
+                if (manipEl) manipEl.textContent = aiData.manipulation_status || 'Standard Sensor Consistency';
+            } else {
+                aiImageSec.classList.add('hidden');
+            }
+        }
+
+        // 3. Image Authenticity Assessment
+        const imgAuthData = report.image_authenticity_assessment;
+        if (imgAuthSec) {
+            if (modality === 'image') {
+                imgAuthSec.classList.remove('hidden');
+                const f = report.forensic_details || {};
+                const authBadge = document.getElementById('img-auth-badge');
+                const hasStego = f.trailing_data_detected;
+                if (authBadge) {
+                    authBadge.textContent = hasStego ? '🚨 Payload Anomaly' : '✔ Container Verified';
+                    authBadge.className = hasStego ? 'flag-badge flag-alert' : 'flag-badge flag-info';
+                }
+                const fmtEl = document.getElementById('img-format-val');
+                if (fmtEl) fmtEl.textContent = `${f.format || 'Image'} (${f.dimensions || 'N/A'})`;
+
+                const stegoEl = document.getElementById('img-stego-val');
+                if (stegoEl) stegoEl.textContent = hasStego ? `Detected (${f.trailing_bytes_count} bytes)` : 'Zero trailing bytes (Clean)';
+
+                const entEl = document.getElementById('img-entropy-val');
+                if (entEl) entEl.textContent = `${f.entropy || 0} / 8.0`;
+
+                const exifEl = document.getElementById('img-exif-val');
+                if (exifEl) exifEl.textContent = f.has_exif ? `Present (${f.editing_software_detected || 'Camera standard'})` : 'No EXIF metadata';
+            } else {
+                imgAuthSec.classList.add('hidden');
+            }
         }
 
         // Populate Technical Forensics Grid (for media or detailed scans)
@@ -1955,8 +2255,61 @@ document.addEventListener('DOMContentLoaded', () => {
         const fileHash = s.file_hash || tech.sha256 || '';
         const fileName = s.file_name || tech.file_name || '';
 
+        // Generate simple everyday explanation for history modal
+        const simpleHist = generateSimpleReportSummary(s, mod);
+
         scanDetailBody.innerHTML = `
             <div class="forensic-report-wrapper">
+                <!-- 0. Simple Everyday Summary Banner (Human-Centric View) -->
+                <div class="simple-result-hero ${simpleHist.heroClass}" style="margin-bottom: 14px;">
+                    <div class="simple-hero-main">
+                        <span class="simple-hero-icon">${simpleHist.heroIcon}</span>
+                        <div class="simple-hero-content">
+                            <h2 class="simple-hero-title">${simpleHist.heroTitle}</h2>
+                            <div class="simple-hero-meta">
+                                <span class="simple-risk-pill ${simpleHist.simpleRiskClass}">${simpleHist.simpleRiskLevel}</span>
+                                <span class="simple-scan-ref">Scan ID: <strong>${escapeHTML(s.scan_id || '—')}</strong></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                ${simpleHist.isPayment ? `
+                    <div class="simple-payment-card ${simpleHist.isPaymentFraud ? 'payment-fraud-alert' : ''}" style="margin-bottom: 14px;">
+                        <div class="simple-payment-icon">💳</div>
+                        <div class="simple-payment-body">
+                            <strong class="simple-payment-title">Payment Verification Notice:</strong>
+                            <p class="simple-payment-text">This image appears to show a successful payment, but SecureSync cannot confirm whether money was actually transferred.</p>
+                            ${simpleHist.isPaymentFraud ? `<p class="simple-payment-warning" style="display:block;">⚠️ Warning: ${escapeHTML(simpleHist.fraudReason)}</p>` : ''}
+                        </div>
+                    </div>
+                ` : ''}
+
+                <!-- Everyday 3-Card Summary -->
+                <div class="everyday-explanation-container" style="margin-bottom: 18px;">
+                    <div class="everyday-card">
+                        <div class="everyday-card-header">
+                            <span class="everyday-card-icon">🔍</span>
+                            <span class="everyday-card-title">What did we find?</span>
+                        </div>
+                        <p class="everyday-card-body">${escapeHTML(simpleHist.whatFound)}</p>
+                    </div>
+                    <div class="everyday-card">
+                        <div class="everyday-card-header">
+                            <span class="everyday-card-icon">💡</span>
+                            <span class="everyday-card-title">Why are we showing this result?</span>
+                        </div>
+                        <p class="everyday-card-body">${escapeHTML(simpleHist.whyResult)}</p>
+                    </div>
+                    <div class="everyday-card everyday-card-action">
+                        <div class="everyday-card-header">
+                            <span class="everyday-card-icon">🛡️</span>
+                            <span class="everyday-card-title">What should you do?</span>
+                        </div>
+                        <p class="everyday-card-body">${escapeHTML(simpleHist.whatToDo)}</p>
+                    </div>
+                </div>
+
                 <!-- 1. Header Bar -->
                 <div class="forensic-header-bar">
                     <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">

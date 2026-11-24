@@ -43,6 +43,8 @@ except ImportError:
 from predict import get_detector, ScamDetector, KNOWN_SHORTENERS, SUSPICIOUS_TLDS, TARGETED_BRANDS
 from safe_link_inspector import inspect_single_link, extract_and_inspect_all_urls, defang_url
 from qr_analyzer import QRCodeAnalyzer
+from ai_image_detector import get_ai_image_detector
+from payment_receipt_analyzer import get_payment_receipt_analyzer, BANK_VERIFICATION_DISCLAIMER
 
 
 def calculate_entropy(data: bytes) -> float:
@@ -398,7 +400,58 @@ class ImageThreatDetector:
                 })
                 reasons.append(f"Detected {len(matched_kws)} smishing/phishing keyword patterns inside visual asset.")
 
-        # 5. Entropy Anomaly Detection
+        # 5. Genuine Pixel-Level AI Image Generation & Manipulation Analysis
+        ai_detector = get_ai_image_detector()
+        ai_analysis = ai_detector.analyze_pixels(file_bytes, filename=filename)
+        forensic_details["ai_image_analysis"] = ai_analysis
+        forensic_details["ai_probability"] = ai_analysis.get("ai_probability", 0.0)
+        forensic_details["real_probability"] = ai_analysis.get("real_probability", 0.0)
+        forensic_details["ai_classification"] = ai_analysis.get("classification", "Uncertain")
+        forensic_details["manipulation_status"] = ai_analysis.get("manipulation_status", "Standard Sensor Consistency")
+
+        if ai_analysis.get("classification") == "Likely AI-generated":
+            indicators.append({
+                "name": "Pixel-Level AI Generation Signature",
+                "severity": "LOW",
+                "tag": "Synthetic Media",
+                "explanation": f"Frequency spectrum and noise residual analysis indicate high probability ({ai_analysis['ai_probability']}%) of AI generation. AI-generated imagery is evaluated for provenance and distinct from malicious security exploits."
+            })
+            reasons.append(f"Pixel analysis indicates likely AI generation ({ai_analysis['ai_probability']}% probability, {ai_analysis['confidence']}% confidence).")
+        elif ai_analysis.get("classification") == "Likely authentic":
+            forensic_details["pixel_provenance"] = "Authentic Camera / Physical Sensor Capture"
+
+        if ai_analysis.get("is_manipulated"):
+            indicators.append({
+                "name": "Localized Image Manipulation / Splicing",
+                "severity": "MEDIUM",
+                "tag": "Image Forgery",
+                "explanation": f"Error Level Analysis identified localized compression discrepancy ({ai_analysis['pixel_metrics']['patch_deviation_sigma']}σ peak deviation across patches), consistent with spliced or composited elements."
+            })
+            reasons.append(f"Error Level Analysis detected localized image manipulation ({ai_analysis['manipulation_status']}).")
+
+        # 6. Payment Receipt & Financial Transaction Fraud Analysis
+        payment_analyzer = get_payment_receipt_analyzer()
+        receipt_analysis = payment_analyzer.analyze(file_bytes, filename=filename, img_pil=img_pil, combined_text=combined_text)
+        forensic_details["payment_receipt_analysis"] = receipt_analysis
+
+        if receipt_analysis.get("is_payment_receipt"):
+            if receipt_analysis.get("receipt_fraud_detected"):
+                for ind in receipt_analysis.get("fraud_indicators", []):
+                    indicators.append(ind)
+                    reasons.append(f"Payment receipt fraud marker: {ind['name']}")
+            else:
+                indicators.append({
+                    "name": "Payment Receipt Asset (Bank Settlement Unverified)",
+                    "severity": "LOW",
+                    "tag": "Financial Receipt",
+                    "explanation": (
+                        "Document layout, typography, and reference syntax conform to standard payment formats. "
+                        "Visual forensics cannot verify fund transfer or settlement; confirmation requires direct verification from an authorized bank."
+                    ),
+                    "evidence": {"platform": receipt_analysis.get("platform"), "amount": receipt_analysis.get("extracted_fields", {}).get("amount")}
+                })
+
+        # 7. Entropy Anomaly Detection
         if entropy > 7.97 and file_size > 20480:
             indicators.append({
                 "name": "Elevated Image Entropy",
@@ -408,7 +461,7 @@ class ImageThreatDetector:
             })
             reasons.append(f"Image entropy is {entropy}/8.0, indicating high visual density or compression.")
 
-        # 6. Evidence-Based Scoring & Risk Classification
+        # 8. Evidence-Based Scoring & Risk Classification
         crit_count = sum(1 for i in indicators if i['severity'] == 'CRITICAL')
         high_count = sum(1 for i in indicators if i['severity'] == 'HIGH')
         med_count = sum(1 for i in indicators if i['severity'] == 'MEDIUM')
@@ -416,21 +469,30 @@ class ImageThreatDetector:
 
         base_score = max(5, min(18, int(round(entropy * 2.2))))
 
+        # Check if payment receipt fraud was detected
+        is_payment_fraud = bool(receipt_analysis.get("is_payment_receipt") and receipt_analysis.get("receipt_fraud_detected"))
+
         # Tier 1: HIGH RISK (Confirmed Threat)
-        # Requires either a verified CRITICAL payload (stego with code, malicious phishing link, decompression bomb)
+        # Requires either a verified CRITICAL payload (stego with code, malicious phishing link, decompression bomb, fake receipt UTR/template)
         # OR multiple HIGH indicators OR corroborated HIGH + MEDIUM indicators (e.g. stego trailing bytes + suspicious shortener).
-        if crit_count > 0 or high_count >= 2 or (high_count >= 1 and med_count >= 1):
+        if is_payment_fraud or crit_count > 0 or high_count >= 2 or (high_count >= 1 and med_count >= 1):
             is_threat = True
-            if crit_count > 0 or high_count >= 3:
+            if crit_count > 0 or high_count >= 3 or receipt_analysis.get("fraud_risk_level") == "CRITICAL":
                 risk_level = "CRITICAL"
-                risk_score = min(98, max(75, base_score + (crit_count * 45) + (high_count * 15) + (med_count * 4)))
-                classification = "Threat Detected / High Risk"
-                recommended_action = "🚨 CRITICAL: Verified malicious payload or deceptive phishing link detected. Do NOT execute or scan embedded QR codes. Quarantine immediately."
+                calc_score = base_score + (crit_count * 45) + (high_count * 15) + (med_count * 4)
+                if is_payment_fraud:
+                    calc_score = max(calc_score, receipt_analysis.get("fraud_risk_score", 85))
+                risk_score = min(98, max(75, calc_score))
+                classification = receipt_analysis.get("fraud_classification") if is_payment_fraud else "Threat Detected / High Risk"
+                recommended_action = receipt_analysis.get("recommended_action") if is_payment_fraud else "🚨 CRITICAL: Verified malicious payload or deceptive phishing link detected. Do NOT execute or scan embedded QR codes. Quarantine immediately."
             else:
                 risk_level = "HIGH"
-                risk_score = min(88, max(62, base_score + (high_count * 25) + (med_count * 8)))
-                classification = "Suspicious Threat Detected"
-                recommended_action = "🚨 HIGH RISK: Coercive visual lure or suspicious vector identified. Isolate asset and escalate to security review."
+                calc_score = base_score + (high_count * 25) + (med_count * 8)
+                if is_payment_fraud:
+                    calc_score = max(calc_score, receipt_analysis.get("fraud_risk_score", 70))
+                risk_score = min(88, max(62, calc_score))
+                classification = receipt_analysis.get("fraud_classification") if is_payment_fraud else "Suspicious Threat Detected"
+                recommended_action = receipt_analysis.get("recommended_action") if is_payment_fraud else "🚨 HIGH RISK: Coercive visual lure or suspicious vector identified. Isolate asset and escalate to security review."
 
         # Tier 2: NEEDS REVIEW (Potential Risk / Unverified Anomalies)
         # An uncorroborated anomaly (e.g. single unverified shortener, or 2 medium indicators)
@@ -445,19 +507,25 @@ class ImageThreatDetector:
                 reasons.append("Structural anomalies detected that warrant review prior to organizational distribution.")
 
         # Tier 3: LOW RISK (Legitimate / Clean)
-        # Clean photographs, Canva/Photoshop graphics, AI art, reputable references, normal EXIF.
+        # Clean photographs, Canva/Photoshop graphics, AI art, reputable references, normal EXIF, authentic payment receipts.
         else:
             is_threat = False
             risk_level = "LOW"
             risk_score = min(30, max(5, base_score + (med_count * 8) + (low_count * 2)))
-            classification = "Legitimate / Clean"
-            recommended_action = "✔ LOW RISK: Standard photographic / graphic asset structure. No steganography, malicious quishing links, or threat markers found."
+            if receipt_analysis.get("is_payment_receipt"):
+                classification = "Legitimate / Clean (Settlement Unverified)"
+                recommended_action = receipt_analysis.get("recommended_action", "✔ LOW RISK: Standard receipt layout. Verify funds in bank account.")
+            else:
+                classification = "Legitimate / Clean"
+                recommended_action = "✔ LOW RISK: Standard photographic / graphic asset structure. No steganography, malicious quishing links, or threat markers found."
             if not reasons:
                 reasons.append("Structural header, dimensions, and byte sequence match authentic image standards.")
 
         # Determine Primary Threat Category
         if is_threat:
-            if any("Quishing" in ind['name'] for ind in indicators):
+            if is_payment_fraud:
+                threat_category = "Fabricated Payment Receipt & Transaction Fraud"
+            elif any("Quishing" in ind['name'] for ind in indicators):
                 threat_category = "Quishing (QR Code Phishing)"
             elif any("Steganographic" in ind['name'] for ind in indicators):
                 threat_category = "Steganographic Payload & Polyglot"
@@ -468,12 +536,57 @@ class ImageThreatDetector:
             else:
                 threat_category = "Suspicious Graphic / Visual Anomaly"
         else:
-            threat_category = "Clean Photographic / Visual Asset"
+            if receipt_analysis.get("is_payment_receipt"):
+                threat_category = "Payment Receipt (Bank Settlement Unverified)"
+            else:
+                threat_category = "Clean Photographic / Visual Asset"
+
+        # Separate Result Assessments (Requirement 9)
+        image_authenticity_assessment = {
+            "format": forensic_details.get("format", "Unknown"),
+            "dimensions": forensic_details.get("dimensions", "N/A"),
+            "color_mode": forensic_details.get("color_mode", "N/A"),
+            "sha256": forensic_details.get("sha256", ""),
+            "entropy": entropy,
+            "has_exif": forensic_details.get("has_exif", False),
+            "trailing_data_detected": forensic_details.get("trailing_data_detected", False),
+            "trailing_bytes_count": forensic_details.get("trailing_bytes_count", 0),
+            "metadata_schemas_count": forensic_details.get("metadata_schemas_count", 0),
+            "embedded_urls_found": forensic_details.get("embedded_urls_found", 0),
+            "authenticity_status": "Container Tampering Detected" if forensic_details.get("trailing_data_detected") else "Standard Image Container Structure"
+        }
+
+        ai_image_assessment = {
+            "ai_probability": ai_analysis.get("ai_probability", 0.0),
+            "real_probability": ai_analysis.get("real_probability", 0.0),
+            "classification": ai_analysis.get("classification", "Uncertain"),
+            "confidence": ai_analysis.get("confidence", 0.0),
+            "manipulation_status": ai_analysis.get("manipulation_status", "Standard Sensor Consistency"),
+            "is_manipulated": ai_analysis.get("is_manipulated", False),
+            "spectral_slope": ai_analysis.get("pixel_metrics", {}).get("spectral_decay_slope", -2.0),
+            "grid_artifact_ratio": ai_analysis.get("pixel_metrics", {}).get("grid_upsampling_ratio", 1.0)
+        }
+
+        payment_receipt_assessment = receipt_analysis
+
+        overall_threat_assessment = {
+            "is_threat": is_threat,
+            "risk_score": risk_score,
+            "risk_level": risk_level,
+            "classification": classification,
+            "threat_category": threat_category,
+            "recommended_action": recommended_action,
+            "indicators_count": len(indicators)
+        }
 
         evidence = {
             "matched_indicators": indicators,
             "quarantined_urls": quarantined_links,
-            "forensic_details": forensic_details
+            "forensic_details": forensic_details,
+            "image_authenticity": image_authenticity_assessment,
+            "ai_image_assessment": ai_image_assessment,
+            "payment_receipt_assessment": payment_receipt_assessment,
+            "overall_threat_assessment": overall_threat_assessment
         }
 
         return {
@@ -489,6 +602,12 @@ class ImageThreatDetector:
             "confidence": round(risk_score, 1),
             "risk_score": risk_score,
             "risk_level": risk_level,
+            "ai_image_analysis": ai_analysis,
+            "image_authenticity_assessment": image_authenticity_assessment,
+            "ai_image_assessment": ai_image_assessment,
+            "payment_receipt_assessment": payment_receipt_assessment,
+            "payment_receipt_analysis": payment_receipt_assessment,
+            "overall_threat_assessment": overall_threat_assessment,
             "indicators": indicators,
             "suspicious_indicators": indicators,
             "reasons": reasons,

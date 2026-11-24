@@ -1407,8 +1407,303 @@ a:hover {
 }
 
 /* --------------------------------------------------------------------------
-   Primary Verdict Alert Banner (Restrained Colors)
+   Simple Result Hero & Everyday Language UI (Human-Centric Design)
    -------------------------------------------------------------------------- */
+.simple-result-hero {
+    border-radius: var(--radius-md);
+    padding: 20px 24px;
+    margin-bottom: 16px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    transition: var(--transition);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.simple-hero-main {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    width: 100%;
+}
+
+.simple-hero-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.simple-hero-content {
+    flex: 1;
+    min-width: 0;
+}
+
+.simple-hero-title {
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-bottom: 6px;
+    line-height: 1.25;
+}
+
+.simple-hero-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+/* Hero States: Safe (Green), Threat (Red), Warn (Yellow/Amber) */
+.simple-hero-safe {
+    background: linear-gradient(135deg, rgba(34, 197, 94, 0.12) 0%, rgba(34, 197, 94, 0.04) 100%);
+    border-color: rgba(34, 197, 94, 0.35);
+}
+.simple-hero-safe .simple-hero-icon {
+    background: rgba(34, 197, 94, 0.2);
+    color: var(--green-safe);
+    border: 1px solid rgba(34, 197, 94, 0.4);
+}
+.simple-hero-safe .simple-hero-title {
+    color: var(--green-safe);
+}
+
+.simple-hero-threat {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.15) 0%, rgba(239, 68, 68, 0.04) 100%);
+    border-color: rgba(239, 68, 68, 0.4);
+}
+.simple-hero-threat .simple-hero-icon {
+    background: rgba(239, 68, 68, 0.2);
+    color: var(--red-threat);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+}
+.simple-hero-threat .simple-hero-title {
+    color: var(--red-threat);
+}
+
+.simple-hero-warn {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.14) 0%, rgba(245, 158, 11, 0.04) 100%);
+    border-color: rgba(245, 158, 11, 0.38);
+}
+.simple-hero-warn .simple-hero-icon {
+    background: rgba(245, 158, 11, 0.2);
+    color: var(--amber-warn);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+}
+.simple-hero-warn .simple-hero-title {
+    color: var(--amber-warn);
+}
+
+/* Simple Risk Indicator Pill: Low Risk, Medium Risk, High Risk */
+.simple-risk-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-transform: capitalize;
+    letter-spacing: 0.01em;
+}
+
+.simple-risk-low {
+    background: rgba(34, 197, 94, 0.16);
+    color: var(--green-safe);
+    border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.simple-risk-medium {
+    background: rgba(245, 158, 11, 0.16);
+    color: var(--amber-warn);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.simple-risk-high {
+    background: rgba(239, 68, 68, 0.16);
+    color: var(--red-threat);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.simple-scan-ref {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+}
+
+.simple-scan-ref strong {
+    color: var(--charcoal-black);
+}
+
+/* Simple Payment Screenshot Verification Card */
+.simple-payment-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: var(--radius-md);
+    padding: 14px 18px;
+    margin-bottom: 16px;
+}
+
+.simple-payment-card.payment-fraud-alert {
+    background: rgba(239, 68, 68, 0.09);
+    border-color: rgba(239, 68, 68, 0.36);
+}
+
+.simple-payment-icon {
+    font-size: 1.4rem;
+    line-height: 1;
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+.simple-payment-body {
+    flex: 1;
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+
+.simple-payment-title {
+    color: var(--charcoal-black);
+    display: block;
+    margin-bottom: 3px;
+    font-size: 0.92rem;
+}
+
+.simple-payment-text {
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+}
+
+.simple-payment-warning {
+    color: var(--red-threat);
+    font-weight: 600;
+    margin-top: 4px;
+}
+
+/* Everyday Language 3-Card Explanation Container */
+.everyday-explanation-container {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-bottom: 16px;
+}
+
+@media (max-width: 860px) {
+    .everyday-explanation-container {
+        grid-template-columns: 1fr;
+    }
+}
+
+.everyday-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: var(--shadow-xs);
+    transition: var(--transition);
+}
+
+.everyday-card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-card);
+}
+
+.everyday-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.everyday-card-icon {
+    font-size: 1.15rem;
+    line-height: 1;
+}
+
+.everyday-card-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--charcoal-black);
+}
+
+.everyday-card-body {
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: var(--text-secondary);
+    margin: 0;
+}
+
+.everyday-card-action {
+    background: var(--bg-surface);
+    border-color: var(--primary-border);
+}
+
+.everyday-card-action .everyday-card-title {
+    color: var(--primary);
+}
+
+.everyday-card-action .everyday-card-body {
+    color: var(--charcoal-black);
+    font-weight: 600;
+}
+
+/* Technical Details Expandable Accordion */
+.technical-details-toggle {
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 14px 18px;
+    margin-top: 14px;
+    transition: var(--transition);
+}
+
+.technical-details-toggle[open] {
+    background: var(--bg-card);
+    border-color: var(--border-strong);
+    padding-bottom: 22px;
+}
+
+.technical-details-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    list-style: none;
+    font-weight: 700;
+    color: var(--charcoal-black);
+    user-select: none;
+}
+
+.technical-details-summary::-webkit-details-marker {
+    display: none;
+}
+
+.technical-summary-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.92rem;
+    color: var(--text-primary);
+}
+
+.technical-summary-hint {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    font-weight: normal;
+}
+
+/* Primary Verdict Alert Banner (Restrained Colors) */
 .alert-banner {
     padding: 16px 20px;
     border-radius: var(--radius-md);
