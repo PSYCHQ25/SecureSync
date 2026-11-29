@@ -360,7 +360,10 @@ document.addEventListener('DOMContentLoaded', () => {
     function setupDragAndDrop() {
         // Image setup
         if (imageDropzone && imageFileInput) {
-            imageDropzone.addEventListener('click', () => imageFileInput.click());
+            imageDropzone.addEventListener('click', () => {
+                imageFileInput.value = '';
+                imageFileInput.click();
+            });
             imageFileInput.addEventListener('change', (e) => {
                 if (e.target.files && e.target.files[0]) handleImageFile(e.target.files[0]);
             });
@@ -432,6 +435,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             xhr.open('POST', url, true);
+            xhr.setRequestHeader('Cache-Control', 'no-cache, no-store');
 
             setLoading(true, initialMessage);
 
@@ -491,7 +495,13 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         currentSelectedImage = file;
+        // Clear any previous scan result so stale data is never shown for a newly selected image
+        resetResultState();
         if (imagePreviewBox && imagePreviewThumb && imagePreviewName && imagePreviewSize) {
+            if (imagePreviewThumb.src && imagePreviewThumb.src.startsWith('blob:')) {
+                URL.revokeObjectURL(imagePreviewThumb.src);
+                imagePreviewThumb.src = '';
+            }
             imagePreviewName.textContent = file.name;
             imagePreviewSize.textContent = formatBytes(file.size);
             const url = URL.createObjectURL(file);
@@ -505,6 +515,10 @@ document.addEventListener('DOMContentLoaded', () => {
         btnClearImage.addEventListener('click', () => {
             currentSelectedImage = null;
             if (imageFileInput) imageFileInput.value = '';
+            if (imagePreviewThumb && imagePreviewThumb.src && imagePreviewThumb.src.startsWith('blob:')) {
+                URL.revokeObjectURL(imagePreviewThumb.src);
+                imagePreviewThumb.src = '';
+            }
             if (imagePreviewBox) imagePreviewBox.classList.remove('active');
             if (btnScanImage) btnScanImage.disabled = true;
             resetResultState();
@@ -513,32 +527,43 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnScanImage) {
         btnScanImage.addEventListener('click', async () => {
-            if (!currentSelectedImage) return;
-            if (currentSelectedImage.size > MAX_FILE_SIZE_BYTES) {
-                showScanError(`Image file exceeds 100 MB (${formatBytes(currentSelectedImage.size)}).`, 'validation');
+            const uploadedFile = currentSelectedImage;
+            if (!uploadedFile) return;
+            if (uploadedFile.size > MAX_FILE_SIZE_BYTES) {
+                showScanError(`Image file exceeds 100 MB (${formatBytes(uploadedFile.size)}).`, 'validation');
                 return;
             }
+
+            resetResultState();
+            btnScanImage.disabled = true;
 
             try {
                 const res = await uploadFileWithProgress(
                     '/api/scan/image',
-                    currentSelectedImage,
+                    uploadedFile,
                     "Preparing image payload for transmission...",
                     "Scanning image for Quishing QR, steganography & trailing bytes..."
                 );
                 const data = res.data;
-                if (data && data.status === 'success') {
-                    renderResult(data.analysis);
+                if (data && data.status === 'success' && data.analysis) {
+                    cachedHistoryItems = [];
+                    renderResult(data.analysis, uploadedFile);
                     if (data.updated_stats) updateStatsUI(data.updated_stats);
                 } else {
                     const errCategory = res.status === 429 ? 'quota' : (res.status === 400 || res.status === 413 ? 'validation' : 'error');
-                    showScanError(data?.message || 'Image scan failed.', errCategory);
-                    setLoading(false);
+                    const errMsg = data?.message || 'Image scan failed. Please verify the file is a valid image.';
+                    showResultError(errMsg, errCategory);
+                    showScanError(errMsg, errCategory);
                 }
             } catch (err) {
                 console.error(err);
-                showScanError(err.message || 'Network error during image inspection.', 'error');
-                setLoading(false);
+                const errMsg = err.message || 'Network error during image inspection.';
+                showResultError(errMsg, 'error');
+                showScanError(errMsg, 'error');
+            } finally {
+                if (btnScanImage && currentSelectedImage) {
+                    btnScanImage.disabled = false;
+                }
             }
         });
     }
@@ -893,10 +918,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // -------------------------------------------------------------------------
     // 6. UI State Management & Threat Report Rendering
     // -------------------------------------------------------------------------
+    const errorState = document.getElementById('error-state');
+    const errorStateTitle = document.getElementById('error-state-title');
+    const errorStateMessage = document.getElementById('error-state-message');
+
     function setLoading(isLoading, text = "Computing threat analysis...") {
         if (isLoading) {
             if (idleState) idleState.classList.add('hidden');
             if (resultState) resultState.classList.add('hidden');
+            if (errorState) errorState.classList.add('hidden');
             if (loadingState) loadingState.classList.remove('hidden');
             if (loadingStatusText) loadingStatusText.textContent = text;
         } else {
@@ -904,17 +934,39 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function showResultError(message, errorType = 'error') {
+        lastAnalysisReport = null;
+        if (idleState) idleState.classList.add('hidden');
+        if (loadingState) loadingState.classList.add('hidden');
+        if (resultState) resultState.classList.add('hidden');
+        if (scanTimestampEl) scanTimestampEl.textContent = 'Error';
+        if (scanIdText) scanIdText.textContent = 'SCN-ERROR';
+        if (errorState) {
+            errorState.classList.remove('hidden');
+            if (errorStateTitle) {
+                errorStateTitle.textContent = errorType === 'validation' ? 'Invalid or Corrupted Image' :
+                    (errorType === 'quota' ? 'Daily Scan Limit Reached' : 'Image Analysis Failed');
+            }
+            if (errorStateMessage) {
+                errorStateMessage.textContent = message || 'Unable to analyze the uploaded image. Please try again.';
+            }
+        }
+    }
+
     function resetResultState() {
         if (idleState) idleState.classList.remove('hidden');
         if (loadingState) loadingState.classList.add('hidden');
         if (resultState) resultState.classList.add('hidden');
+        if (errorState) errorState.classList.add('hidden');
         if (scanTimestampEl) scanTimestampEl.textContent = 'Standby';
         if (scanIdText) scanIdText.textContent = 'SCN-STANDBY';
         lastAnalysisReport = null;
         // Clear image preview
         const imgPreview = document.getElementById('result-image-preview');
         const imgThumb = document.getElementById('result-image-thumb');
+        const imgLabel = document.getElementById('result-image-label');
         if (imgPreview) imgPreview.style.display = 'none';
+        if (imgLabel) imgLabel.textContent = '';
         if (imgThumb && imgThumb.src && imgThumb.src.startsWith('blob:')) {
             URL.revokeObjectURL(imgThumb.src);
             imgThumb.src = '';
@@ -958,10 +1010,12 @@ document.addEventListener('DOMContentLoaded', () => {
             heroClass = 'simple-hero-warn';
         }
 
-        // 3. Payment Receipt Checks
+        // 3. Content Type & Payment Receipt Checks
         const rcData = report.payment_receipt_assessment || report.payment_receipt_analysis;
         const isPayment = Boolean(rcData && rcData.is_payment_receipt);
         const isPaymentFraud = Boolean(rcData && rcData.receipt_fraud_detected);
+        const contentType = (report.image_content_type || report.forensic_details?.image_content_type || '').toLowerCase();
+        const isResumeDoc = contentType === 'resume_document';
 
         // 4. "What did we find?" (1-2 simple sentences)
         let whatFound = '';
@@ -983,9 +1037,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 whatFound = `We detected dangerous signs of a scam or manipulated content (${report.threat_category || 'High Risk Threat'}).`;
             }
         } else if (simpleRiskLevel === 'Medium Risk') {
-            whatFound = 'We found some unusual patterns or unverified links that require caution, but no confirmed malicious payload.';
+            whatFound = isResumeDoc
+                ? 'We scanned this resume/CV document image and found some unusual links or structural elements that warrant verification.'
+                : 'We found some unusual patterns or unverified links that require caution, but no confirmed malicious payload.';
         } else {
-            whatFound = 'We checked this content thoroughly and found no signs of malicious activity, scams, or deception.';
+            whatFound = isResumeDoc
+                ? 'We scanned this resume/CV document image for hidden payloads, suspicious QR codes, malicious links, and tampering — none were found.'
+                : 'We checked this content thoroughly and found no signs of malicious activity, scams, or deception.';
         }
 
         // 5. "Why are we showing this result?" (Plain language main reason)
@@ -1049,9 +1107,10 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
-    function renderResult(report) {
+    function renderResult(report, uploadedFile = null) {
         lastAnalysisReport = report;
         setLoading(false);
+        if (errorState) errorState.classList.add('hidden');
         if (resultState) resultState.classList.remove('hidden');
         if (scanTimestampEl) scanTimestampEl.textContent = new Date().toLocaleTimeString();
 
@@ -1121,7 +1180,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (whyResultEl) whyResultEl.textContent = simple.whyResult;
         if (whatToDoEl) whatToDoEl.textContent = simple.whatToDo;
 
-        // Show scanned image preview for image modality (using in-memory file, no server storage)
+        // Show scanned image preview for image modality (using exact uploaded file)
         const imgPreview = document.getElementById('result-image-preview');
         const imgThumb = document.getElementById('result-image-thumb');
         const imgLabel = document.getElementById('result-image-label');
@@ -1131,12 +1190,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 URL.revokeObjectURL(imgThumb.src);
                 imgThumb.src = '';
             }
-            if (modality === 'image' && currentSelectedImage) {
-                const blobUrl = URL.createObjectURL(currentSelectedImage);
+            const previewFile = uploadedFile || currentSelectedImage;
+            if (modality === 'image' && previewFile) {
+                const blobUrl = URL.createObjectURL(previewFile);
                 imgThumb.src = blobUrl;
-                imgThumb.alt = `Scanned: ${currentSelectedImage.name}`;
+                imgThumb.alt = `Scanned: ${report.filename || previewFile.name}`;
                 if (imgLabel) {
-                    imgLabel.textContent = `${currentSelectedImage.name} · ${formatBytes(currentSelectedImage.size)}`;
+                    const displayFileName = report.filename || previewFile.name;
+                    imgLabel.textContent = `${displayFileName} · ${formatBytes(previewFile.size)}`;
                 }
                 imgPreview.style.display = 'block';
             } else {

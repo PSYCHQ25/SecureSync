@@ -235,7 +235,7 @@ class ImageThreatDetector:
                 })
                 reasons.append("Image payload triggered decompression bomb safety threshold.")
             except Exception as e:
-                forensic_details["pil_error"] = str(e)
+                raise ValueError(f"Image file is corrupted or unreadable: {str(e)}")
 
         # 2. File Format EOF & Steganography / Trailing Payload Analysis
         # Use rfind to locate the TRUE final End-of-File marker of the primary image.
@@ -521,6 +521,36 @@ class ImageThreatDetector:
             if not reasons:
                 reasons.append("Structural header, dimensions, and byte sequence match authentic image standards.")
 
+        # Determine Image Content Type (Document / Resume / Payment Receipt / QR / Photo)
+        ocr_preview = (receipt_analysis.get("ocr_text_preview") or "").lower()
+        combined_for_content = f"{filename.lower()} {combined_text.lower()} {ocr_preview}"
+        resume_markers = [
+            'resume', 'curriculum vitae', 'work experience', 'professional experience',
+            'education', 'technical skills', 'skills', 'certifications', 'projects',
+            'cgpa', 'gpa', 'b.tech', 'm.tech', 'bachelor', 'master of', 'internship',
+            'linkedin', 'github', 'career objective', 'professional summary'
+        ]
+        resume_marker_hits = sum(1 for m in resume_markers if m in combined_for_content)
+
+        if receipt_analysis.get("is_payment_receipt"):
+            image_content_type = "payment_receipt"
+            content_label = "Payment Receipt / Financial Screenshot"
+        elif resume_marker_hits >= 2 or ('resume' in filename.lower() or 'cv' in filename.lower().split('_')):
+            image_content_type = "resume_document"
+            content_label = "Resume / CV Document Image"
+        elif forensic_details.get("qr_detected"):
+            image_content_type = "qr_code_image"
+            content_label = "QR Code Image"
+        elif forensic_details.get("embedded_urls_found", 0) > 0 or len(ocr_preview.strip()) > 60:
+            image_content_type = "document_screenshot"
+            content_label = "Document / Screenshot Image"
+        else:
+            image_content_type = "photographic_or_graphic"
+            content_label = "Photographic / Visual Asset"
+
+        forensic_details["image_content_type"] = image_content_type
+        forensic_details["content_label"] = content_label
+
         # Determine Primary Threat Category
         if is_threat:
             if is_payment_fraud:
@@ -538,6 +568,8 @@ class ImageThreatDetector:
         else:
             if receipt_analysis.get("is_payment_receipt"):
                 threat_category = "Payment Receipt (Bank Settlement Unverified)"
+            elif image_content_type == "resume_document":
+                threat_category = "Resume / CV Document Image (Clean)"
             else:
                 threat_category = "Clean Photographic / Visual Asset"
 
@@ -592,6 +624,8 @@ class ImageThreatDetector:
         return {
             "scan_id": scan_id,
             "modality": "image",
+            "image_content_type": image_content_type,
+            "content_label": content_label,
             "timestamp": timestamp_str,
             "filename": filename,
             "classification": classification,
@@ -1171,11 +1205,14 @@ def validate_image_file(file_bytes: bytes, filename: str) -> Tuple[bool, Optiona
 
     if HAS_PIL:
         try:
+            img_verify = Image.open(io.BytesIO(file_bytes))
+            img_verify.verify()
             img = Image.open(io.BytesIO(file_bytes))
             if img.width <= 0 or img.height <= 0:
                 return False, "Image has invalid or corrupted dimensions."
             if img.width * img.height > 100_000_000:
                 return False, "Image dimensions exceed maximum safe limit of 100 megapixels (decompression bomb defense)."
+            img.load()
         except (Image.DecompressionBombError if hasattr(Image, 'DecompressionBombError') else Exception):
             return False, "Image exceeds maximum safe decompression limits (decompression bomb attack detected)."
         except Exception as e:

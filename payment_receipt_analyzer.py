@@ -282,6 +282,11 @@ class PaymentReceiptAnalyzer:
             'upi ref', 'utr', 'txn id', 'transaction id', 'order id', 'debited from',
             'wallet balance', 'rrn', 'bhim upi', 'rupees', 'ref no', 'refno', 'paymentsuccess'
         ]
+        strong_receipt_keywords = {
+            'payment successful', 'paid successfully', 'transfer successful', 'payment done',
+            'transaction successful', 'upi ref', 'utr', 'bhim upi', 'debited from',
+            'money sent', 'paymentsuccess'
+        }
 
         platform_signatures = {
             'Paytm': [r'\bpaytm\b', r'paytm\s*payments\s*bank', r'@paytm\b', r'paytm\s*wallet', r'sharmastore\.paytm'],
@@ -293,6 +298,17 @@ class PaymentReceiptAnalyzer:
         }
 
         matched_kws = [kw for kw in receipt_keywords if kw in text_lower]
+        matched_strong_kws = [kw for kw in strong_receipt_keywords if kw in text_lower]
+
+        # Guard against non-receipt documents (e.g. resumes/CVs, academic papers)
+        resume_doc_markers = [
+            'curriculum vitae', 'resume', 'work experience', 'professional experience',
+            'education', 'technical skills', 'skills', 'certifications', 'projects',
+            'cgpa', 'gpa', 'b.tech', 'm.tech', 'bachelor', 'master of', 'internship',
+            'linkedin.com', 'github.com', 'publications', 'coursework', 'achievements',
+            'career objective', 'professional summary'
+        ]
+        resume_hits = sum(1 for kw in resume_doc_markers if kw in text_lower)
 
         color_platform_hint = None
         if img_pil is not None:
@@ -312,24 +328,34 @@ class PaymentReceiptAnalyzer:
             except Exception:
                 pass
 
-        detected_platform = None
+        text_platform = None
         for plat, patterns in platform_signatures.items():
             if any(re.search(pat, text_lower) for pat in patterns):
-                detected_platform = plat
+                text_platform = plat
                 break
 
-        if detected_platform is None and color_platform_hint:
-            detected_platform = color_platform_hint
+        detected_platform = text_platform or color_platform_hint
 
-        has_currency_symbol = ('₹' in combined_text or 'rs' in text_lower or 'inr' in text_lower or '$' in combined_text)
+        # Match actual currency symbols/amounts (never bare 'rs' substring inside English words like 'years')
+        has_currency_symbol = bool(
+            '₹' in combined_text
+            or re.search(r'\$\s*\d', combined_text)
+            or re.search(r'(?:^|\s)(?:rs\.?|inr)\s*\d', text_lower)
+            or re.search(r'\d+\s*(?:inr|rupees?)\b', text_lower)
+        )
+
+        # If this clearly looks like a resume / CV / academic document and has no strong payment receipt proof,
+        # never classify it as a payment receipt.
+        if resume_hits >= 2 and not matched_strong_kws and not text_platform:
+            return False, None, 0.0
 
         is_receipt = False
         confidence = 0.0
 
-        if len(matched_kws) >= 2 or (len(matched_kws) >= 1 and has_currency_symbol):
+        if len(matched_kws) >= 2 or (len(matched_strong_kws) >= 1 and has_currency_symbol):
             is_receipt = True
             confidence = min(0.95, 0.45 + (len(matched_kws) * 0.15))
-        elif detected_platform and (has_currency_symbol or len(matched_kws) >= 1):
+        elif text_platform and (has_currency_symbol or len(matched_kws) >= 1):
             is_receipt = True
             confidence = 0.70
         elif 'synthetic_paytm' in text_lower or ('paytm' in text_lower and has_currency_symbol):
@@ -776,7 +802,8 @@ class PaymentReceiptAnalyzer:
                 "fraud_indicators": [],
                 "visual_inconsistencies": [],
                 "verification_notice": BANK_VERIFICATION_DISCLAIMER,
-                "uncertainty_notes": "Asset does not exhibit visual or textual payment receipt characteristics."
+                "uncertainty_notes": "Asset does not exhibit visual or textual payment receipt characteristics.",
+                "ocr_text_preview": ocr_result["combined_text"][:1500]
             }
 
         # 3. Parse Fields

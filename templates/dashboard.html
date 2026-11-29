@@ -476,6 +476,15 @@
                     <p class="loading-text" id="loading-status-text">Deconstructing payload &amp; computing neural signatures...</p>
                 </div>
 
+                <!-- Error State (Never show fabricated SAFE result on failure) -->
+                <div class="state-container hidden" id="error-state" style="border: 1px solid rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.04); border-radius: 12px;">
+                    <div style="font-size: 2.2rem; margin-bottom: 10px;">⚠️</div>
+                    <h3 id="error-state-title" style="color: var(--red-threat, #c5221f); margin-bottom: 8px;">Analysis Failed</h3>
+                    <p id="error-state-message" style="color: var(--text-secondary); max-width: 440px; margin: 0 auto; line-height: 1.5;">
+                        Unable to analyze the uploaded file. Please try again with a valid, uncorrupted file.
+                    </p>
+                </div>
+
                 <!-- Populated Threat Report State -->
                 <div class="report-content hidden" id="result-state">
 
@@ -1029,6 +1038,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='script.js') }}?v=5.0"></script>
+    <script src="{{ url_for('static', filename='script.js') }}?v=6.0"></script>
 </body>
 </html>
