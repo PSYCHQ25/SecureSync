@@ -147,13 +147,48 @@ class PaymentReceiptAnalyzer:
             except Exception:
                 pass
 
-        # Source 3: Embedded Binary Strings (PNG chunks, XMP, comments, payload)
+        # Source 3: Embedded Binary Strings (metadata chunks & trailing bytes only — skip compressed IDAT/JPEG pixel streams)
+        scan_bytes = file_bytes
+        if file_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+            # Parse PNG chunks and skip compressed IDAT pixel data to avoid random ASCII false positives
+            non_idat_parts = []
+            pos = 8
+            while pos + 8 <= len(file_bytes):
+                try:
+                    chunk_len = int.from_bytes(file_bytes[pos:pos + 4], 'big')
+                    chunk_type = file_bytes[pos + 4:pos + 8]
+                    data_start = pos + 8
+                    data_end = data_start + chunk_len
+                    if data_end + 4 > len(file_bytes):
+                        non_idat_parts.append(file_bytes[pos:])
+                        break
+                    if chunk_type != b'IDAT':
+                        non_idat_parts.append(file_bytes[data_start:data_end])
+                    pos = data_end + 4
+                    if chunk_type == b'IEND':
+                        if pos < len(file_bytes):
+                            non_idat_parts.append(file_bytes[pos:])
+                        break
+                except Exception:
+                    break
+            scan_bytes = b'\n'.join(non_idat_parts)
+        elif file_bytes.startswith(b'\xff\xd8\xff'):
+            # For JPEG, scan header metadata before SOS (\xff\xda) and trailing bytes after EOI (\xff\xd9)
+            sos_idx = file_bytes.find(b'\xff\xda')
+            eoi_idx = file_bytes.rfind(b'\xff\xd9')
+            parts = []
+            if sos_idx != -1:
+                parts.append(file_bytes[:sos_idx])
+            if eoi_idx != -1 and eoi_idx + 2 < len(file_bytes):
+                parts.append(file_bytes[eoi_idx + 2:])
+            scan_bytes = b'\n'.join(parts) if parts else b''
+
         pattern = re.compile(rb'[\x20-\x7e]{4,}')
         found_strings = []
-        for m in pattern.finditer(file_bytes):
+        for m in pattern.finditer(scan_bytes):
             try:
                 s = m.group(0).decode('ascii', errors='ignore').strip()
-                if len(s) >= 4 and not s.startswith(('http://', 'https://', 'xmlns', 'rdf:', 'adobe:')):
+                if len(s) >= 4 and not s.startswith(('http://', 'https://', 'xmlns', 'rdf:', 'adobe:', 'IHDR', 'sRGB', 'gAMA', 'pHYs')):
                     found_strings.append(s)
             except Exception:
                 continue
@@ -267,22 +302,95 @@ class PaymentReceiptAnalyzer:
         return extracted_lines, meta_boxes
 
     # -------------------------------------------------------------------------
-    # 2. Receipt Context & Platform Detection
+    # 2. Document & Receipt Context Classification
     # -------------------------------------------------------------------------
-    def detect_receipt_context(self, combined_text: str, file_bytes: bytes, img_pil: Optional[Image.Image]) -> Tuple[bool, Optional[str], float]:
+    def classify_document_context(self, combined_text: str, filename: str = "") -> str:
+        """
+        Identifies non-receipt document categories (resume/CV, certificate, invoice)
+        before payment receipt heuristics run.
+        """
+        text_lower = (combined_text or "").lower()
+        fname_norm = (filename or "").lower().replace("_", " ").replace("-", " ")
+
+        resume_filename = bool(re.search(r'\b(resume|cv|curriculum\s*vitae)\b', fname_norm))
+        cert_filename = bool(re.search(r'\b(certificate|cert|diploma|award)\b', fname_norm))
+        id_filename = bool(re.search(r'\b(passport|aadhaar|aadhar|pan\s*card|driving\s*licen[cs]e|voter\s*id|national\s*id|id\s*card|identity)\b', fname_norm))
+        invoice_filename = bool(re.search(r'\b(invoice|bill|quotation)\b', fname_norm))
+
+        resume_markers = [
+            r'\bcurriculum\s+vitae\b', r'\bresume\b', r'\bwork\s+experience\b',
+            r'\bprofessional\s+experience\b', r'\beducation\b', r'\btechnical\s+skills\b',
+            r'\bskills\b', r'\bcertifications\b', r'\bprojects\b', r'\bcgpa\b', r'\bgpa\b',
+            r'\bb\.?tech\b', r'\bm\.?tech\b', r'\bbachelor\b', r'\bmaster\s+of\b',
+            r'\binternship\b', r'linkedin\.com', r'github\.com', r'\bpublications\b',
+            r'\bcoursework\b', r'\bachievements\b', r'\bcareer\s+objective\b',
+            r'\bprofessional\s+summary\b'
+        ]
+        cert_markers = [
+            r'\bcertificate\b', r'\bcertify\s+that\b', r'\bhereby\s+certified\b',
+            r'\bawarded\s+to\b', r'\bcompletion\s+of\b', r'\bin\s+recognition\s+of\b',
+            r'\bdiploma\b', r'\bcourse\s+completion\b', r'\bauthorized\s+signature\b',
+            r'\bhas\s+successfully\s+completed\b'
+        ]
+        id_markers = [
+            r'\bpassport\b', r'\baadhaar\b', r'\baadhar\b', r'\bdriving\s+licen[cs]e\b',
+            r'\bvoter\s+id\b', r'\bnational\s+identity\b', r'\bidentity\s+card\b',
+            r'\bdate\s+of\s+birth\b', r'\bgovernment\s+of\s+india\b', r'\brepublic\s+of\b',
+            r'\bpermanent\s+account\s+number\b'
+        ]
+        invoice_markers = [
+            r'\btax\s+invoice\b', r'\bbill\s+to\b', r'\bship\s+to\b', r'\bsubtotal\b',
+            r'\bgstin\b', r'\bunit\s+price\b', r'\bdue\s+date\b', r'\bpurchase\s+order\b',
+            r'\binvoice\s*(?:no|number|#)\b'
+        ]
+
+        resume_hits = sum(1 for pat in resume_markers if re.search(pat, text_lower))
+        cert_hits = sum(1 for pat in cert_markers if re.search(pat, text_lower))
+        id_hits = sum(1 for pat in id_markers if re.search(pat, text_lower))
+        invoice_hits = sum(1 for pat in invoice_markers if re.search(pat, text_lower))
+
+        if resume_filename or resume_hits >= 2:
+            return "resume_document"
+        if cert_filename or cert_hits >= 2:
+            return "certificate_document"
+        if id_filename or id_hits >= 2:
+            return "identity_document"
+        if invoice_filename or invoice_hits >= 2:
+            return "invoice_document"
+        return "general"
+
+    def detect_receipt_context(self, combined_text: str, file_bytes: bytes, img_pil: Optional[Image.Image], filename: str = "") -> Tuple[bool, Optional[str], float]:
         """
         Determines whether the visual asset is a financial transaction receipt / payment screenshot.
         Returns: (is_receipt, platform, confidence_score)
         """
         text_lower = combined_text.lower()
+        doc_context = self.classify_document_context(combined_text, filename=filename)
 
-        receipt_keywords = [
-            'payment successful', 'paid successfully', 'transfer successful', 'payment done',
-            'money sent', 'transaction successful', 'paid to', 'sent to', 'received from',
-            'upi ref', 'utr', 'txn id', 'transaction id', 'order id', 'debited from',
-            'wallet balance', 'rrn', 'bhim upi', 'rupees', 'ref no', 'refno', 'paymentsuccess'
-        ]
-        strong_receipt_keywords = {
+        receipt_keyword_patterns = {
+            'payment successful': r'\bpayment\s+successful\b',
+            'paid successfully': r'\bpaid\s+successfully\b',
+            'transfer successful': r'\btransfer\s+successful\b',
+            'payment done': r'\bpayment\s+done\b',
+            'money sent': r'\bmoney\s+sent\b',
+            'transaction successful': r'\btransaction\s+successful\b',
+            'paid to': r'\bpaid\s+to\b',
+            'sent to': r'\bsent\s+to\b',
+            'received from': r'\breceived\s+from\b',
+            'upi ref': r'\bupi\s*ref\b',
+            'utr': r'\butr\b',
+            'txn id': r'\btxn\s*id\b',
+            'transaction id': r'\btransaction\s*id\b',
+            'order id': r'\border\s*id\b',
+            'debited from': r'\bdebited\s+from\b',
+            'wallet balance': r'\bwallet\s+balance\b',
+            'rrn': r'\brrn\b',
+            'bhim upi': r'\bbhim\s+upi\b',
+            'rupees': r'\brupees\b',
+            'ref no': r'\bref\.?\s*no\b',
+            'paymentsuccess': r'\bpaymentsuccess\b',
+        }
+        strong_receipt_keys = {
             'payment successful', 'paid successfully', 'transfer successful', 'payment done',
             'transaction successful', 'upi ref', 'utr', 'bhim upi', 'debited from',
             'money sent', 'paymentsuccess'
@@ -297,18 +405,8 @@ class PaymentReceiptAnalyzer:
             'Amazon Pay': [r'amazon\s*pay', r'@apl\b']
         }
 
-        matched_kws = [kw for kw in receipt_keywords if kw in text_lower]
-        matched_strong_kws = [kw for kw in strong_receipt_keywords if kw in text_lower]
-
-        # Guard against non-receipt documents (e.g. resumes/CVs, academic papers)
-        resume_doc_markers = [
-            'curriculum vitae', 'resume', 'work experience', 'professional experience',
-            'education', 'technical skills', 'skills', 'certifications', 'projects',
-            'cgpa', 'gpa', 'b.tech', 'm.tech', 'bachelor', 'master of', 'internship',
-            'linkedin.com', 'github.com', 'publications', 'coursework', 'achievements',
-            'career objective', 'professional summary'
-        ]
-        resume_hits = sum(1 for kw in resume_doc_markers if kw in text_lower)
+        matched_kws = [k for k, pat in receipt_keyword_patterns.items() if re.search(pat, text_lower)]
+        matched_strong_kws = [k for k in matched_kws if k in strong_receipt_keys]
 
         color_platform_hint = None
         if img_pil is not None:
@@ -334,38 +432,42 @@ class PaymentReceiptAnalyzer:
                 text_platform = plat
                 break
 
-        detected_platform = text_platform or color_platform_hint
-
-        # Match actual currency symbols/amounts (never bare 'rs' substring inside English words like 'years')
+        # Match actual currency symbols/amounts with word boundaries (never bare 'rs' or 'inr' substrings)
         has_currency_symbol = bool(
             '₹' in combined_text
-            or re.search(r'\$\s*\d', combined_text)
-            or re.search(r'(?:^|\s)(?:rs\.?|inr)\s*\d', text_lower)
-            or re.search(r'\d+\s*(?:inr|rupees?)\b', text_lower)
+            or re.search(r'(?:^|\s)\$\s*\d+(?:[.,]\d+)?', combined_text)
+            or re.search(r'\b(?:rs\.?|inr)\s*\d+(?:[.,]\d+)?', text_lower)
+            or re.search(r'\b\d+(?:[.,]\d+)?\s*(?:inr|rupees?)\b', text_lower)
         )
 
-        # If this clearly looks like a resume / CV / academic document and has no strong payment receipt proof,
-        # never classify it as a payment receipt.
-        if resume_hits >= 2 and not matched_strong_kws and not text_platform:
-            return False, None, 0.0
+        # If classified as a resume/CV, certificate, or commercial invoice, never treat as a payment receipt
+        # unless it contains BOTH an unmistakable payment confirmation phrase AND a textual UPI/payment platform signature.
+        if doc_context in ("resume_document", "certificate_document", "identity_document", "invoice_document"):
+            if not (matched_strong_kws and text_platform):
+                return False, None, 0.0
 
         is_receipt = False
         confidence = 0.0
 
-        if len(matched_kws) >= 2 or (len(matched_strong_kws) >= 1 and has_currency_symbol):
+        # Require multiple meaningful payment indicators (color hints alone are never sufficient)
+        if len(matched_kws) >= 2:
             is_receipt = True
             confidence = min(0.95, 0.45 + (len(matched_kws) * 0.15))
-        elif text_platform and (has_currency_symbol or len(matched_kws) >= 1):
+        elif len(matched_strong_kws) >= 1 and has_currency_symbol:
             is_receipt = True
-            confidence = 0.70
-        elif 'synthetic_paytm' in text_lower or ('paytm' in text_lower and has_currency_symbol):
+            confidence = 0.75
+        elif text_platform and has_currency_symbol and len(matched_kws) >= 1:
+            is_receipt = True
+            confidence = 0.75
+        elif 'synthetic_paytm' in text_lower or (text_platform == 'Paytm' and has_currency_symbol):
             is_receipt = True
             confidence = 0.80
 
-        if detected_platform is None and is_receipt:
-            detected_platform = "Generic UPI / Bank Receipt"
+        if not is_receipt:
+            return False, None, 0.0
 
-        return is_receipt, detected_platform, round(confidence, 2)
+        detected_platform = text_platform or color_platform_hint or "Generic UPI / Bank Receipt"
+        return True, detected_platform, round(confidence, 2)
 
     # -------------------------------------------------------------------------
     # 3. Transaction Field Extraction
@@ -787,12 +889,14 @@ class PaymentReceiptAnalyzer:
         full_text = f"{combined_text}\n{ocr_result['combined_text']}".strip()
 
         # 2. Detect Context
-        is_receipt, platform, confidence = self.detect_receipt_context(full_text, file_bytes, img_pil)
+        doc_context = self.classify_document_context(full_text, filename=filename)
+        is_receipt, platform, confidence = self.detect_receipt_context(full_text, file_bytes, img_pil, filename=filename)
 
         if not is_receipt:
             return {
                 "is_payment_receipt": False,
                 "receipt_detected": False,
+                "document_context": doc_context,
                 "platform": None,
                 "receipt_fraud_detected": False,
                 "fraud_risk_score": 0,

@@ -9,6 +9,11 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+    function getCsrfToken() {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        return meta ? meta.getAttribute('content') || '' : '';
+    }
+
     // -------------------------------------------------------------------------
     // DOM Elements - Text Mode
     // -------------------------------------------------------------------------
@@ -267,7 +272,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 });
 
-                // Update badge placeholder
+                // Update badge placeholder and clear stale results from another modality
+                resetResultState();
                 if (resultModalityBadge) {
                     resultModalityBadge.textContent = mode.toUpperCase();
                     resultModalityBadge.className = `modality-badge-indicator modality-badge-${mode}`;
@@ -324,7 +330,10 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const response = await fetch('/api/scan', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': getCsrfToken()
+                },
                 body: JSON.stringify({ message: text })
             });
 
@@ -436,6 +445,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const xhr = new XMLHttpRequest();
             xhr.open('POST', url, true);
             xhr.setRequestHeader('Cache-Control', 'no-cache, no-store');
+            const csrfTok = getCsrfToken();
+            if (csrfTok) xhr.setRequestHeader('X-CSRF-Token', csrfTok);
 
             setLoading(true, initialMessage);
 
@@ -1016,6 +1027,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const isPaymentFraud = Boolean(rcData && rcData.receipt_fraud_detected);
         const contentType = (report.image_content_type || report.forensic_details?.image_content_type || '').toLowerCase();
         const isResumeDoc = contentType === 'resume_document';
+        const isCertDoc = contentType === 'certificate_document';
+        const isIdDoc = contentType === 'identity_document';
+        const isInvoiceDoc = contentType === 'invoice_document';
 
         // 4. "What did we find?" (1-2 simple sentences)
         let whatFound = '';
@@ -1039,11 +1053,21 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (simpleRiskLevel === 'Medium Risk') {
             whatFound = isResumeDoc
                 ? 'We scanned this resume/CV document image and found some unusual links or structural elements that warrant verification.'
-                : 'We found some unusual patterns or unverified links that require caution, but no confirmed malicious payload.';
+                : (isCertDoc
+                    ? 'We scanned this certificate image and found some unusual elements or unverified links that warrant verification.'
+                    : 'We found some unusual patterns or unverified links that require caution, but no confirmed malicious payload.');
         } else {
-            whatFound = isResumeDoc
-                ? 'We scanned this resume/CV document image for hidden payloads, suspicious QR codes, malicious links, and tampering — none were found.'
-                : 'We checked this content thoroughly and found no signs of malicious activity, scams, or deception.';
+            if (isResumeDoc) {
+                whatFound = 'We scanned this resume/CV document image for hidden payloads, suspicious QR codes, malicious links, and tampering — none were found.';
+            } else if (isCertDoc) {
+                whatFound = 'We scanned this certificate image for hidden payloads, suspicious QR codes, and tampering — none were found.';
+            } else if (isIdDoc) {
+                whatFound = 'We scanned this identity document image for hidden payloads, suspicious QR codes, and tampering — none were found.';
+            } else if (isInvoiceDoc) {
+                whatFound = 'We scanned this invoice document image for malicious links, QR codes, and hidden payloads — none were found.';
+            } else {
+                whatFound = 'We checked this content thoroughly and found no signs of malicious activity, scams, or deception.';
+            }
         }
 
         // 5. "Why are we showing this result?" (Plain language main reason)
@@ -2059,7 +2083,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     btnDeleteScan.textContent = '...';
                     try {
                         const res = await fetch(`/api/scan/${encodeURIComponent(h.scan_id)}`, {
-                            method: 'DELETE'
+                            method: 'DELETE',
+                            headers: { 'X-CSRF-Token': getCsrfToken() }
                         });
                         const resData = await res.json();
                         if (res.ok && resData.status === 'success') {
@@ -2534,7 +2559,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 btnModalDel.disabled = true;
                 btnModalDel.textContent = 'Deleting...';
                 try {
-                    const res = await fetch(`/api/scan/${encodeURIComponent(s.scan_id)}`, { method: 'DELETE' });
+                    const res = await fetch(`/api/scan/${encodeURIComponent(s.scan_id)}`, {
+                        method: 'DELETE',
+                        headers: { 'X-CSRF-Token': getCsrfToken() }
+                    });
                     const d = await res.json();
                     if (res.ok && d.status === 'success') {
                         if (scanDetailModal) scanDetailModal.classList.add('hidden');
@@ -2600,7 +2628,10 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const res = await fetch('/api/inspect-link', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': getCsrfToken()
+                },
                 body: JSON.stringify({ url: urlToInspect })
             });
             const data = await res.json();

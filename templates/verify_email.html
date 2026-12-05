@@ -349,6 +349,7 @@
 
             <!-- OTP Form -->
             <form action="" method="POST" class="auth-form" id="otp-form" style="padding: 0 28px 28px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="verify" id="otp-action">
 
                 <!-- 6-digit input boxes -->
@@ -405,6 +406,7 @@
                     <span>Didn't receive the code?</span>
                     {% if can_resend %}
                     <form method="POST" style="display: inline;" id="resend-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="resend">
                         <button type="submit" class="otp-resend-btn" id="resend-btn">Send again</button>
                     </form>

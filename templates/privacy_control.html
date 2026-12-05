@@ -216,6 +216,7 @@
                     2. Scan History Retention &amp; Defensive Preferences
                 </h2>
                 <form action="{{ url_for('update_settings') }}" method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="toggle-switch-row" style="margin-bottom: 16px;">
                         <div class="toggle-info">
                             <h4 style="font-size: 0.9rem; margin-bottom: 3px;">Automated Data Retention Policy</h4>
@@ -273,6 +274,7 @@
                             <h4>Delete Scans by Modality</h4>
                             <p>Remove past investigations for one specific content engine without affecting other modalities.</p>
                             <form action="{{ url_for('delete_modality_history') }}" method="POST" onsubmit="return confirm('Purge historical records for this modality? This action is permanent.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <select name="modality" class="cyber-input" style="width: 100%; margin-bottom: 12px; font-size: 0.82rem; padding: 6px 10px;">
                                     <option value="text">📝 Text / Message Scans</option>
                                     <option value="image">🖼️ Image Forensics Scans</option>
@@ -294,6 +296,7 @@
                             <p>Permanently wipe all past scan reports, indicators, and evidence timelines while keeping your user credentials active.</p>
                         </div>
                         <form action="{{ url_for('clear_history') }}" method="POST" onsubmit="return confirm('Permanently wipe ALL scan history? Your account will remain active, but past threat reports cannot be recovered.');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="btn-secondary" style="width: 100%; font-size: 0.8rem; padding: 8px; color: var(--red-threat); border-color: rgba(197,34,31,0.4);">
                                 Wipe All My History
                             </button>
@@ -321,6 +324,7 @@
                         </p>
                     </div>
                     <form action="{{ url_for('delete_account') }}" method="POST" onsubmit="return confirm('DANGER: This will permanently delete your account, credentials, and all threat records forever. Are you sure?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn-primary" style="background: var(--red-threat); border-color: var(--red-threat); color: #fff; font-size: 0.85rem; padding: 8px 18px;">
                             Delete Account Permanently
                         </button>

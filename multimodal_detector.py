@@ -429,9 +429,33 @@ class ImageThreatDetector:
             })
             reasons.append(f"Error Level Analysis detected localized image manipulation ({ai_analysis['manipulation_status']}).")
 
-        # 6. Payment Receipt & Financial Transaction Fraud Analysis
+        # 6. Pre-Analysis Image Content Classification & Specialized Payment Receipt Check
         payment_analyzer = get_payment_receipt_analyzer()
-        receipt_analysis = payment_analyzer.analyze(file_bytes, filename=filename, img_pil=img_pil, combined_text=combined_text)
+        ocr_pre = payment_analyzer.extract_receipt_text(file_bytes, img_pil=img_pil)
+        pre_full_text = f"{combined_text}\n{ocr_pre['combined_text']}".strip()
+        pre_doc_context = payment_analyzer.classify_document_context(pre_full_text, filename=filename)
+
+        if pre_doc_context in ("resume_document", "certificate_document", "identity_document"):
+            # Document confidently classified as Resume/CV, Certificate, or Identity Document:
+            # skip payment receipt warning generation while preserving all security checks.
+            receipt_analysis = {
+                "is_payment_receipt": False,
+                "receipt_detected": False,
+                "document_context": pre_doc_context,
+                "platform": None,
+                "receipt_fraud_detected": False,
+                "fraud_risk_score": 0,
+                "fraud_risk_level": "LOW",
+                "fraud_classification": "Non-Financial Visual Asset",
+                "extracted_fields": {},
+                "fraud_indicators": [],
+                "visual_inconsistencies": [],
+                "verification_notice": BANK_VERIFICATION_DISCLAIMER,
+                "uncertainty_notes": f"Skipped payment receipt analysis: asset classified as {pre_doc_context}.",
+                "ocr_text_preview": ocr_pre["combined_text"][:1500]
+            }
+        else:
+            receipt_analysis = payment_analyzer.analyze(file_bytes, filename=filename, img_pil=img_pil, combined_text=combined_text)
         forensic_details["payment_receipt_analysis"] = receipt_analysis
 
         if receipt_analysis.get("is_payment_receipt"):
@@ -515,15 +539,25 @@ class ImageThreatDetector:
             if receipt_analysis.get("is_payment_receipt"):
                 classification = "Legitimate / Clean (Settlement Unverified)"
                 recommended_action = receipt_analysis.get("recommended_action", "✔ LOW RISK: Standard receipt layout. Verify funds in bank account.")
+            elif pre_doc_context == "resume_document":
+                classification = "Legitimate / Clean"
+                recommended_action = "✔ LOW RISK: Resume / CV document structure verified. No malicious links, suspicious QR codes, steganographic payloads, or tampering detected."
+            elif pre_doc_context == "certificate_document":
+                classification = "Legitimate / Clean"
+                recommended_action = "✔ LOW RISK: Certificate / award document verified. No malicious links, suspicious QR codes, or tampering detected."
+            elif pre_doc_context == "identity_document":
+                classification = "Legitimate / Clean"
+                recommended_action = "✔ LOW RISK: Identity document image verified. No malicious payloads, suspicious QR codes, or tampering detected."
             else:
                 classification = "Legitimate / Clean"
                 recommended_action = "✔ LOW RISK: Standard photographic / graphic asset structure. No steganography, malicious quishing links, or threat markers found."
             if not reasons:
                 reasons.append("Structural header, dimensions, and byte sequence match authentic image standards.")
 
-        # Determine Image Content Type (Document / Resume / Payment Receipt / QR / Photo)
+        # Determine Image Content Type (Document / Resume / Certificate / Invoice / Payment Receipt / QR / Photo)
         ocr_preview = (receipt_analysis.get("ocr_text_preview") or "").lower()
-        combined_for_content = f"{filename.lower()} {combined_text.lower()} {ocr_preview}"
+        doc_ctx = receipt_analysis.get("document_context", "general")
+        combined_for_content = f"{filename.lower().replace('_', ' ').replace('-', ' ')} {combined_text.lower()} {ocr_preview}"
         resume_markers = [
             'resume', 'curriculum vitae', 'work experience', 'professional experience',
             'education', 'technical skills', 'skills', 'certifications', 'projects',
@@ -535,9 +569,18 @@ class ImageThreatDetector:
         if receipt_analysis.get("is_payment_receipt"):
             image_content_type = "payment_receipt"
             content_label = "Payment Receipt / Financial Screenshot"
-        elif resume_marker_hits >= 2 or ('resume' in filename.lower() or 'cv' in filename.lower().split('_')):
+        elif doc_ctx == "resume_document" or resume_marker_hits >= 2 or re.search(r'\b(resume|cv|curriculum\s*vitae)\b', filename.lower().replace('_', ' ').replace('-', ' ')):
             image_content_type = "resume_document"
             content_label = "Resume / CV Document Image"
+        elif doc_ctx == "certificate_document" or re.search(r'\b(certificate|diploma|award)\b', filename.lower().replace('_', ' ').replace('-', ' ')):
+            image_content_type = "certificate_document"
+            content_label = "Certificate / Award Document Image"
+        elif doc_ctx == "identity_document" or re.search(r'\b(passport|aadhaar|aadhar|pan\s*card|driving\s*licen[cs]e|voter\s*id|national\s*id|id\s*card|identity)\b', filename.lower().replace('_', ' ').replace('-', ' ')):
+            image_content_type = "identity_document"
+            content_label = "Identity Document Image"
+        elif doc_ctx == "invoice_document" or re.search(r'\b(invoice|bill|quotation)\b', filename.lower().replace('_', ' ').replace('-', ' ')):
+            image_content_type = "invoice_document"
+            content_label = "Invoice / Billing Document Image"
         elif forensic_details.get("qr_detected"):
             image_content_type = "qr_code_image"
             content_label = "QR Code Image"
@@ -570,6 +613,12 @@ class ImageThreatDetector:
                 threat_category = "Payment Receipt (Bank Settlement Unverified)"
             elif image_content_type == "resume_document":
                 threat_category = "Resume / CV Document Image (Clean)"
+            elif image_content_type == "certificate_document":
+                threat_category = "Certificate / Award Document (Clean)"
+            elif image_content_type == "identity_document":
+                threat_category = "Identity Document Image (Clean)"
+            elif image_content_type == "invoice_document":
+                threat_category = "Invoice / Billing Document (Clean)"
             else:
                 threat_category = "Clean Photographic / Visual Asset"
 
@@ -746,7 +795,9 @@ class AudioThreatDetector:
         # Fallback / simulated signal analysis from raw bytes if not PCM WAV
         if samples is None:
             # Extract pseudo-samples from audio byte stream for signal profiling
-            raw_floats = np.frombuffer(file_bytes[128:min(len(file_bytes), 200000)], dtype=np.int16).astype(np.float32)
+            raw_slice = file_bytes[128:min(len(file_bytes), 200000)]
+            even_len = len(raw_slice) - (len(raw_slice) % 2)
+            raw_floats = np.frombuffer(raw_slice[:even_len], dtype=np.int16).astype(np.float32) if even_len >= 2 else np.array([], dtype=np.float32)
             if len(raw_floats) > 100:
                 max_val = np.max(np.abs(raw_floats))
                 samples = raw_floats / (max_val if max_val > 0 else 1.0)

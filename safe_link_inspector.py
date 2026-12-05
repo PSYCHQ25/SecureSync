@@ -95,6 +95,22 @@ PHISHING_KEYWORDS = [
 # -----------------------------------------------------------------------------
 # SSRF Protection & IP Validation (Zero-Trust Defensive Policy)
 # -----------------------------------------------------------------------------
+def _extract_host_without_port(host_or_netloc: str) -> str:
+    """Extracts lowercase hostname/IP without port, preserving IPv6 literals."""
+    s = (host_or_netloc or '').strip().lower()
+    if not s:
+        return ''
+    if s.startswith('['):
+        end_bracket = s.find(']')
+        if end_bracket != -1:
+            return s[1:end_bracket]
+        return s.lstrip('[')
+    # Unbracketed IPv6 has multiple colons (e.g. ::1 or fe80::1)
+    if s.count(':') > 1:
+        return s
+    return s.split(':')[0]
+
+
 def is_ssrf_risk_address(hostname_or_ip: str) -> Tuple[bool, str]:
     """
     Evaluates whether a target hostname or IP address represents a Server-Side
@@ -104,7 +120,7 @@ def is_ssrf_risk_address(hostname_or_ip: str) -> Tuple[bool, str]:
       - Cloud instance metadata endpoints (169.254.169.254, fe80::/10)
       - Localhost and internal reserved hostnames
     """
-    clean = hostname_or_ip.strip().lower().split(':')[0]
+    clean = _extract_host_without_port(hostname_or_ip)
 
     # Hostname checks
     if clean in ('localhost', 'localhost.localdomain', '127.0.0.1', '::1', '0.0.0.0'):
@@ -181,10 +197,10 @@ def inspect_single_link(raw_url: str) -> Dict[str, Any]:
         raw_netloc = parsed.netloc or parsed.path
         if '@' in raw_netloc:
             # The actual destination host is AFTER the @
-            host = raw_netloc.split('@')[-1].lower().split(':')[0]
+            host = _extract_host_without_port(raw_netloc.split('@')[-1])
             spoofed_userinfo = raw_netloc.split('@')[0]
         else:
-            host = raw_netloc.lower().split(':')[0]
+            host = _extract_host_without_port(raw_netloc)
             spoofed_userinfo = None
         path = parsed.path or ''
         query = parsed.query or ''
@@ -201,7 +217,11 @@ def inspect_single_link(raw_url: str) -> Dict[str, Any]:
 
     # 1. SSRF and IP evaluation
     is_ssrf, ssrf_reason = is_ssrf_risk_address(host)
-    is_ip = bool(re.match(r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$', host))
+    try:
+        ipaddress.ip_address(host)
+        is_ip = True
+    except ValueError:
+        is_ip = bool(re.match(r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$', host))
 
     # 2. Reputable domain check
     is_reputable = False

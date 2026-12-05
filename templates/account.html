@@ -199,6 +199,7 @@
                     Update Profile Details</h3>
                 <form action="{{ url_for('update_profile') }}" method="POST"
                     style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; align-items: flex-end;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="form-group">
                         <label
                             style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; display: block;">Full
@@ -302,6 +303,7 @@
                 Privacy &amp; Security Preferences
             </h2>
             <form action="{{ url_for('update_settings') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="toggle-switch-row">
                     <div class="toggle-info">
                         <h4>Zero-Trust URL Defanging & Link Quarantine</h4>
@@ -365,6 +367,7 @@
                 Password Security
             </h2>
             <form action="{{ url_for('change_password') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="form-group" style="margin-bottom: 16px;">
                     <label>Current Password</label>
                     <input type="password" name="current_password" class="cyber-input"
@@ -421,6 +424,7 @@
             <div class="danger-actions">
                 <form action="{{ url_for('clear_history') }}" method="POST"
                     onsubmit="return confirm('Wipe scan history? All past threat investigations will be permanently erased. Your account will remain active.');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn-secondary"
                         style="border-color: rgba(255, 51, 102, 0.4); color: var(--red-threat);">
                         Clear Scan History Only
@@ -428,6 +432,7 @@
                 </form>
                 <form action="{{ url_for('delete_account') }}" method="POST"
                     onsubmit="return confirm('Are you absolutely sure you want to permanently delete your account and all scan history? This action cannot be reversed.');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn-primary"
                         style="background: var(--red-threat); border-color: var(--red-threat); color: white;">
                         Delete Account Permanently

@@ -64,6 +64,7 @@ class TestImageUploadWorkflow(unittest.TestCase):
             sess["user_id"] = self.test_user_id
             sess["user_email"] = self.test_email
             sess["user_name"] = "ImageWorkflowTester"
+            sess["_csrf_token"] = "test-workflow-csrf-token"
         return client
 
     @staticmethod
@@ -96,6 +97,7 @@ class TestImageUploadWorkflow(unittest.TestCase):
             "/api/scan/image",
             data={"file": (io.BytesIO(img_a), "alpha_photo.png")},
             content_type="multipart/form-data",
+            headers={"X-CSRF-Token": "test-workflow-csrf-token"},
         )
         self.assertEqual(resp_a.status_code, 200, resp_a.get_data(as_text=True))
         data_a = resp_a.get_json()
@@ -106,6 +108,7 @@ class TestImageUploadWorkflow(unittest.TestCase):
             "/api/scan/image",
             data={"file": (io.BytesIO(img_b), "beta_poster.png")},
             content_type="multipart/form-data",
+            headers={"X-CSRF-Token": "test-workflow-csrf-token"},
         )
         self.assertEqual(resp_b.status_code, 200, resp_b.get_data(as_text=True))
         data_b = resp_b.get_json()
@@ -177,6 +180,7 @@ class TestImageUploadWorkflow(unittest.TestCase):
             "/api/scan/image",
             data={"file": (io.BytesIO(corrupted_jpeg), "broken_image.jpg")},
             content_type="multipart/form-data",
+            headers={"X-CSRF-Token": "test-workflow-csrf-token"},
         )
         self.assertEqual(resp.status_code, 400)
         data = resp.get_json()
@@ -196,6 +200,164 @@ class TestImageUploadWorkflow(unittest.TestCase):
         self.assertIn("showResultError(", js_content)
         self.assertIn("renderResult(data.analysis, uploadedFile)", js_content)
         self.assertIn("resume_document", js_content)
+
+    def test_05_resume_with_currency_symbols_and_blue_header_no_payment_warning(self):
+        """Resume containing ₹, INR, Rs, and a navy/purple header must NOT trigger Payment Verification Notice."""
+        raw_bytes = self._make_png(
+            800, 1000, (255, 255, 255),
+            text_lines=[
+                "CURRICULUM VITAE - SOFTWARE ENGINEER",
+                "Experience: 3 years building distributed infrastructure",
+                "Skills: Python, Flask, PostgreSQL, Docker",
+                "Projects: E-commerce checkout supporting Rs 5000, INR 12000, ₹999",
+                "Education: B.Tech CS, CGPA 8.8 | linkedin.com/in/dev",
+            ],
+            header_color=(15, 45, 95),
+        )
+        res = self.detector.analyze(raw_bytes, filename="RESUME.png")
+        self.assertEqual(res["image_content_type"], "resume_document")
+        self.assertFalse(res["payment_receipt_assessment"]["is_payment_receipt"])
+        self.assertFalse(res["is_threat"])
+
+    def test_06_certificate_and_document_screenshot_no_payment_warning(self):
+        """Certificates and normal document screenshots must NOT be classified as payment receipts."""
+        cert_bytes = self._make_png(
+            900, 650, (255, 252, 245),
+            text_lines=[
+                "CERTIFICATE OF ACHIEVEMENT",
+                "This is to certify that Akarshan Sharma",
+                "has successfully completed Cybersecurity Engineering",
+                "Awarded on 2026-12-05 | Authorized Signature",
+            ],
+            header_color=(90, 30, 140),  # purple header
+        )
+        cert_res = self.detector.analyze(cert_bytes, filename="course_certificate.png")
+        self.assertEqual(cert_res["image_content_type"], "certificate_document")
+        self.assertFalse(cert_res["payment_receipt_assessment"]["is_payment_receipt"])
+
+        doc_bytes = self._make_png(
+            800, 600, (248, 250, 252),
+            text_lines=[
+                "Quarterly Infrastructure Architecture Notes",
+                "Distributed services latency dropped by 40% across years",
+                "Natural language processing pipeline overview",
+            ],
+            header_color=(0, 180, 240),  # cyan header
+        )
+        doc_res = self.detector.analyze(doc_bytes, filename="architecture_notes.png")
+        self.assertFalse(doc_res["payment_receipt_assessment"]["is_payment_receipt"])
+        self.assertFalse(doc_res["is_threat"])
+
+    def test_07_genuine_payment_qr_phish_and_stego_still_work(self):
+        """Verify genuine payment receipt, suspicious QR code, and hidden stego payload detection still work."""
+        # 1. Genuine payment receipt (drawn with readable font)
+        pay_img = Image.new("RGB", (720, 1280), color=(255, 255, 255))
+        pay_draw = ImageDraw.Draw(pay_img)
+        pay_draw.rectangle([(0, 0), (720, 200)], fill=(0, 185, 245))
+        pay_draw.text((200, 260), "Payment Successful", fill=(0, 41, 112), font=self.font)
+        pay_draw.text((280, 330), "₹500", fill=(0, 0, 0), font=self.font_bold)
+        pay_draw.text((100, 450), "To: Sharma Store", fill=(30, 30, 30), font=self.font)
+        pay_draw.text((100, 500), "UPI ID: sharmastore@paytm", fill=(100, 100, 100), font=self.font)
+        pay_draw.text((100, 560), "UPI Ref No: 412389102938", fill=(100, 100, 100), font=self.font)
+        pay_draw.text((100, 620), "Debited from: State Bank of India - 4321", fill=(100, 100, 100), font=self.font)
+        pay_buf = io.BytesIO()
+        pay_img.save(pay_buf, format="PNG")
+        pay_res = self.detector.analyze(pay_buf.getvalue(), filename="upi_receipt.png")
+        self.assertTrue(pay_res["payment_receipt_assessment"]["is_payment_receipt"])
+        self.assertEqual(pay_res["image_content_type"], "payment_receipt")
+
+        # 2. Suspicious QR code (quishing)
+        from qr_analyzer import QRCodeAnalyzer
+        qr_bytes = QRCodeAnalyzer.generate_qr_image("https://chase-security-verify.top/login")
+        qr_res = self.detector.analyze(qr_bytes, filename="suspect_qr.png")
+        self.assertTrue(qr_res["forensic_details"]["qr_detected"])
+        self.assertTrue(qr_res["is_threat"])
+
+        # 3. Hidden malicious trailing payload (steganography)
+        base_img = self._make_png(200, 200, (240, 240, 240), ["Normal cover image"])
+        stego_bytes = base_img + b"<?php eval($_POST['cmd']); ?>" * 4
+        stego_res = self.detector.analyze(stego_bytes, filename="cover_stego.png")
+        self.assertTrue(stego_res["forensic_details"]["trailing_data_detected"])
+        self.assertTrue(stego_res["is_threat"])
+
+    def test_08_end_to_end_http_resume_with_salary_dates_and_payment_receipt(self):
+        """
+        End-to-end /api/scan/image test verifying:
+          - A resume with salary figures, ₹ symbols, dates, and blue header returns
+            resume_document classification with ZERO payment warnings.
+          - An identity document returns identity_document with ZERO payment warnings.
+          - A genuine payment screenshot returns payment_receipt classification.
+        """
+        client = self._get_auth_client()
+        headers = {"X-CSRF-Token": "test-workflow-csrf-token"}
+
+        # 1. Resume with salary, ₹, dates, blue header via HTTP upload
+        res_img = self._make_png(
+            850, 1100, (255, 255, 255),
+            text_lines=[
+                "AKARSHAN SHARMA - RESUME",
+                "Dates: June 2022 - December 2026",
+                "Expected CTC: ₹18,00,000 / $120,000",
+                "Experience: 4 years in Python, Flask & Cloud",
+                "Education: B.Tech Computer Science, CGPA 8.9",
+            ],
+            header_color=(0, 180, 240),
+        )
+        r_res = client.post(
+            "/api/scan/image",
+            data={"file": (io.BytesIO(res_img), "Akarshan_Resume_2026.png")},
+            content_type="multipart/form-data",
+            headers=headers,
+        )
+        self.assertEqual(r_res.status_code, 200, r_res.get_data(as_text=True))
+        ana_res = r_res.get_json()["analysis"]
+        self.assertEqual(ana_res["image_content_type"], "resume_document")
+        self.assertFalse(ana_res["payment_receipt_assessment"]["is_payment_receipt"])
+        self.assertIn("Resume / CV", ana_res["threat_category"])
+
+        # 2. Identity document via HTTP upload
+        id_img = self._make_png(
+            700, 440, (245, 248, 252),
+            text_lines=[
+                "GOVERNMENT OF INDIA - IDENTITY CARD",
+                "Date of Birth: 15/08/2003",
+                "Permanent Account Number: ABCDE1234F",
+            ],
+            header_color=(20, 50, 110),
+        )
+        r_id = client.post(
+            "/api/scan/image",
+            data={"file": (io.BytesIO(id_img), "national_id_card.png")},
+            content_type="multipart/form-data",
+            headers=headers,
+        )
+        self.assertEqual(r_id.status_code, 200)
+        ana_id = r_id.get_json()["analysis"]
+        self.assertEqual(ana_id["image_content_type"], "identity_document")
+        self.assertFalse(ana_id["payment_receipt_assessment"]["is_payment_receipt"])
+
+        # 3. Genuine payment screenshot via HTTP upload
+        pay_img = Image.new("RGB", (720, 1280), color=(255, 255, 255))
+        pay_draw = ImageDraw.Draw(pay_img)
+        pay_draw.rectangle([(0, 0), (720, 200)], fill=(0, 185, 245))
+        pay_draw.text((200, 260), "Payment Successful", fill=(0, 41, 112), font=self.font)
+        pay_draw.text((280, 330), "₹500", fill=(0, 0, 0), font=self.font_bold)
+        pay_draw.text((100, 450), "To: Sharma Store", fill=(30, 30, 30), font=self.font)
+        pay_draw.text((100, 500), "UPI ID: sharmastore@paytm", fill=(100, 100, 100), font=self.font)
+        pay_draw.text((100, 560), "UPI Ref No: 412389102938", fill=(100, 100, 100), font=self.font)
+        pay_draw.text((100, 620), "Debited from: State Bank of India - 4321", fill=(100, 100, 100), font=self.font)
+        pay_buf = io.BytesIO()
+        pay_img.save(pay_buf, format="PNG")
+        r_pay = client.post(
+            "/api/scan/image",
+            data={"file": (io.BytesIO(pay_buf.getvalue()), "genuine_upi.png")},
+            content_type="multipart/form-data",
+            headers=headers,
+        )
+        self.assertEqual(r_pay.status_code, 200)
+        ana_pay = r_pay.get_json()["analysis"]
+        self.assertEqual(ana_pay["image_content_type"], "payment_receipt")
+        self.assertTrue(ana_pay["payment_receipt_assessment"]["is_payment_receipt"])
 
 
 if __name__ == "__main__":

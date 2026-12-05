@@ -14,6 +14,7 @@ import io
 import re
 import json
 import time
+import hmac
 import secrets
 import html
 from datetime import datetime, timedelta, timezone
@@ -147,6 +148,52 @@ def is_scan_rate_limited(user_id: int) -> bool:
         return True
     SCAN_RATE_LIMITS[user_id].append(now)
     return False
+
+# -----------------------------------------------------------------------------
+# Session-Bound CSRF Protection (All State-Changing Forms & APIs)
+# -----------------------------------------------------------------------------
+def get_csrf_token() -> str:
+    """Returns or mints a per-session cryptographically random CSRF token."""
+    token = session.get('_csrf_token')
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session['_csrf_token'] = token
+    return token
+
+
+@app.context_processor
+def inject_csrf_token():
+    return dict(csrf_token=get_csrf_token)
+
+
+@app.before_request
+def enforce_csrf_protection():
+    """Enforces session-bound CSRF validation on all state-changing HTTP methods."""
+    if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        return None
+    if app.config.get('WTF_CSRF_ENABLED', True) is False or app.config.get('CSRF_ENABLED', True) is False:
+        return None
+
+    session_token = session.get('_csrf_token')
+    submitted_token = (
+        request.headers.get('X-CSRF-Token')
+        or request.headers.get('X-CSRFToken')
+        or request.form.get('csrf_token')
+    )
+    if not submitted_token and request.is_json:
+        json_body = request.get_json(silent=True)
+        if isinstance(json_body, dict):
+            submitted_token = json_body.get('csrf_token')
+
+    if not session_token or not submitted_token or not hmac.compare_digest(str(session_token), str(submitted_token)):
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({
+                "status": "error",
+                "message": "CSRF token missing or invalid. Please refresh the page and try again."
+            }), 403
+        flash("Security verification failed (invalid or expired CSRF token). Please try again.", "danger")
+        return render_template('errors/403.html'), 403
+
 
 # -----------------------------------------------------------------------------
 # Authentication & Authorization Decorator & Session Validator
@@ -2052,6 +2099,7 @@ def health():
 
 
 @app.route('/health/email-config')
+@login_required
 def health_email_config():
     """
     Safe diagnostic endpoint that reports which email environment variables
@@ -2122,7 +2170,8 @@ def add_security_headers(response):
         "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
-        "img-src 'self' data: https:; "
+        "img-src 'self' data: blob: https:; "
+        "media-src 'self' blob: data:; "
         "connect-src 'self';"
     )
     if request.path.startswith('/static/'):
