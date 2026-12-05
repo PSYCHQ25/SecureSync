@@ -489,14 +489,18 @@
                 <!-- Populated Threat Report State -->
                 <div class="report-content hidden" id="result-state">
 
-                    <!-- 1. Simple Hero Result (Understandable in 5 Seconds) -->
+                    <!-- 1. Detection Summary (Understandable in 5 Seconds) -->
                     <div class="simple-result-hero" id="simple-result-hero">
                         <div class="simple-hero-main">
                             <span class="simple-hero-icon" id="simple-hero-icon">✔</span>
                             <div class="simple-hero-content">
                                 <h2 class="simple-hero-title" id="simple-hero-title">SAFE – No major threat found</h2>
-                                <div class="simple-hero-meta">
-                                    <span class="simple-risk-pill" id="simple-risk-pill">Low Risk</span>
+                                <p id="simple-hero-conclusion" style="margin: 4px 0 8px; font-size: 0.9rem; color: var(--text-secondary); line-height: 1.45;">
+                                    Analysis complete. Review the findings and recommendations below.
+                                </p>
+                                <div class="simple-hero-meta" style="flex-wrap: wrap; gap: 8px;">
+                                    <span class="simple-risk-pill" id="simple-risk-pill">Low Risk · 0/100</span>
+                                    <span class="simple-risk-pill" id="simple-category-pill" style="background: rgba(15, 23, 42, 0.06); color: var(--text-primary); border: 1px solid var(--border-color);">Category: General</span>
                                     <span class="simple-scan-ref" id="simple-scan-ref">Scan ID: <strong id="simple-scan-id-text">SCN-STANDBY</strong></span>
                                 </div>
                             </div>
@@ -550,6 +554,25 @@
                                     border:1px solid var(--border-color); object-fit:contain;">
                         <div id="result-image-label"
                              style="font-size:0.78rem; color:var(--text-muted); margin-top:5px;"></div>
+                    </div>
+
+                    <!-- 2b. Detailed Analysis & Positive Safety Findings (Always Visible) -->
+                    <div class="everyday-explanation-container" id="scan-insights-panel" style="margin-bottom: 14px;">
+                        <div class="everyday-card" id="detailed-analysis-card">
+                            <div class="everyday-card-header">
+                                <span class="everyday-card-icon">📊</span>
+                                <span class="everyday-card-title">Detailed Analysis &amp; Evidence</span>
+                            </div>
+                            <ul id="detailed-analysis-list" style="margin: 6px 0 0; padding-left: 18px; font-size: 0.86rem; color: var(--text-secondary); line-height: 1.55;"></ul>
+                        </div>
+
+                        <div class="everyday-card" id="positive-findings-card">
+                            <div class="everyday-card-header">
+                                <span class="everyday-card-icon">✅</span>
+                                <span class="everyday-card-title" id="positive-findings-title">Positive Safety Findings (Verified Checks)</span>
+                            </div>
+                            <ul id="positive-findings-list" style="margin: 6px 0 0; padding-left: 18px; font-size: 0.86rem; color: var(--text-secondary); line-height: 1.55;"></ul>
+                        </div>
                     </div>
 
                     <!-- Quick Action Bar: Download PDF & Export JSON -->
@@ -1039,6 +1062,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='script.js') }}?v=6.1"></script>
+    <script src="{{ url_for('static', filename='script.js') }}?v=6.2"></script>
 </body>
 </html>

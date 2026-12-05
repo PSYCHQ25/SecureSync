@@ -1104,17 +1104,27 @@ document.addEventListener('DOMContentLoaded', () => {
             whatToDo = 'Verify the payment directly inside your official banking or payment app. Never hand over goods or services based only on a screenshot.';
         } else if (isThreat || simpleRiskLevel === 'High Risk') {
             if (modality === 'url' || modality === 'qr' || (report.inspected_links && report.inspected_links.length > 0)) {
-                whatToDo = 'Do not click this link or enter your credentials. Delete or report the message immediately.';
+                whatToDo = 'Do not click any links, scan any QR codes, or enter credentials. Delete or report the content immediately and verify via an official website.';
             } else if (modality === 'text') {
-                whatToDo = 'Do not reply, click any links, or share your OTP, password, or bank details.';
+                whatToDo = 'Do not reply, click links, or share OTPs, passwords, or bank details. Block the sender and contact the organization directly via its official number.';
             } else {
-                whatToDo = 'Avoid opening, sharing, or trusting this suspicious file or image.';
+                whatToDo = 'Avoid opening, forwarding, or trusting this suspicious file. Quarantine it and verify its authenticity through an independent trusted channel.';
             }
         } else if (simpleRiskLevel === 'Medium Risk') {
-            whatToDo = 'Proceed with caution. Double-check the source through an independent channel before taking any action.';
+            whatToDo = 'Proceed with caution. Independently verify the sender, embedded links, or document source before sharing sensitive information or taking action.';
         } else {
-            whatToDo = 'You can continue, but always stay alert when sharing private or sensitive information.';
+            if (isResumeDoc || isCertDoc || isIdDoc) {
+                whatToDo = 'Document passed static security checks. Standard practice: confirm sender identity and verify any external portfolio/credential links before trusting.';
+            } else if (modality === 'text') {
+                whatToDo = 'Content appears safe. Continue normally, and still avoid sharing passwords, OTPs, or financial details unless you initiated the request.';
+            } else {
+                whatToDo = 'No threats detected. You can proceed safely while continuing standard verification for unexpected files or external links.';
+            }
         }
+
+        const contentCategory = report.content_label || report.threat_category || (
+            modality === 'text' ? (isThreat ? 'Suspicious / Scam Message' : 'Legitimate Communication') : `${modality.toUpperCase()} Asset`
+        );
 
         return {
             heroTitle,
@@ -1122,6 +1132,8 @@ document.addEventListener('DOMContentLoaded', () => {
             heroClass,
             simpleRiskLevel,
             simpleRiskClass,
+            riskScore: Math.round(rawScore),
+            contentCategory,
             whatFound,
             whyResult,
             whatToDo,
@@ -1144,11 +1156,13 @@ document.addEventListener('DOMContentLoaded', () => {
         // Simple Everyday Summary (Human-Centric Layer)
         const simple = generateSimpleReportSummary(report, modality);
 
-        // Update Simple Hero Banner
+        // Update Simple Hero Banner (Detection Summary)
         const heroEl = document.getElementById('simple-result-hero');
         const heroTitleEl = document.getElementById('simple-hero-title');
+        const heroConclusionEl = document.getElementById('simple-hero-conclusion');
         const heroIconEl = document.getElementById('simple-hero-icon');
         const simpleRiskEl = document.getElementById('simple-risk-pill');
+        const simpleCategoryEl = document.getElementById('simple-category-pill');
         const simpleScanIdEl = document.getElementById('simple-scan-id-text');
 
         if (heroEl) {
@@ -1157,12 +1171,18 @@ document.addEventListener('DOMContentLoaded', () => {
         if (heroTitleEl) {
             heroTitleEl.textContent = simple.heroTitle;
         }
+        if (heroConclusionEl) {
+            heroConclusionEl.textContent = simple.whatFound;
+        }
         if (heroIconEl) {
             heroIconEl.textContent = simple.heroIcon;
         }
         if (simpleRiskEl) {
-            simpleRiskEl.textContent = simple.simpleRiskLevel;
+            simpleRiskEl.textContent = `${simple.simpleRiskLevel} · ${simple.riskScore}/100`;
             simpleRiskEl.className = `simple-risk-pill ${simple.simpleRiskClass}`;
+        }
+        if (simpleCategoryEl) {
+            simpleCategoryEl.textContent = `Category: ${simple.contentCategory}`;
         }
         if (simpleScanIdEl) {
             simpleScanIdEl.textContent = report.scan_id || 'SCN-DONE';
@@ -1203,6 +1223,71 @@ document.addEventListener('DOMContentLoaded', () => {
         if (whatFoundEl) whatFoundEl.textContent = simple.whatFound;
         if (whyResultEl) whyResultEl.textContent = simple.whyResult;
         if (whatToDoEl) whatToDoEl.textContent = simple.whatToDo;
+
+        // Populate Always-Visible Detailed Analysis & Positive Safety Findings
+        const detailedListEl = document.getElementById('detailed-analysis-list');
+        const positiveListEl = document.getElementById('positive-findings-list');
+        const positiveTitleEl = document.getElementById('positive-findings-title');
+        const expRiskPreview = report.explainable_risk || {};
+        const rawIndicators = report.indicators || report.suspicious_indicators || [];
+        const fDetails = report.forensic_details || {};
+        const linksFound = report.links || report.inspected_links || [];
+
+        if (detailedListEl) {
+            detailedListEl.innerHTML = '';
+            const items = [];
+            if (modality === 'text') {
+                items.push(`Identified Input: Text message (${report.char_count ?? 0} chars, ${report.word_count ?? 0} words) · Category: ${simple.contentCategory}.`);
+                if (report.probabilities) {
+                    items.push(`ML Classifier Breakdown: ${report.probabilities.legitimate}% Legitimate vs. ${report.probabilities.scam}% Scam.`);
+                }
+                items.push(`Suspicious Links: ${linksFound.length > 0 ? `${linksFound.length} link(s) extracted and quarantined for inspection` : '0 URLs or links detected'}.`);
+            } else if (modality === 'image') {
+                items.push(`Identified Asset: ${fDetails.format || 'Image'} (${fDetails.dimensions || 'N/A'}, ${fDetails.file_size_formatted || ''}) · Category: ${simple.contentCategory}.`);
+                items.push(`Container & Manipulation: ${fDetails.trailing_data_detected ? `Trailing payload detected (${fDetails.trailing_bytes_count} bytes)` : 'EOF marker clean (0 trailing bytes)'}; ${fDetails.manipulation_status || 'Standard sensor consistency'}.`);
+                items.push(`QR & Embedded Links: ${fDetails.qr_detected ? `${fDetails.qr_count || 1} QR code(s) decoded` : 'No QR codes detected'}; ${fDetails.embedded_urls_found || 0} embedded URL(s) found.`);
+            } else if (modality === 'audio') {
+                items.push(`Identified Asset: ${fDetails.format || 'Audio'} (${fDetails.duration_seconds ?? 0}s, ${fDetails.sample_rate ?? 0} Hz) · Category: ${simple.contentCategory}.`);
+                items.push(`Acoustic Signal Evidence: Synthetic voice score ${Math.round((fDetails.synthetic_voice_probability || 0) * 100)}%, Shannon entropy ${fDetails.entropy ?? 'N/A'}/8.0.`);
+            } else if (modality === 'video') {
+                items.push(`Identified Asset: ${fDetails.container || fDetails.format || 'Video'} (${fDetails.file_size_formatted || ''}) · Category: ${simple.contentCategory}.`);
+                items.push(`Container Evidence: ${fDetails.encoder_software ? `Encoder metadata: ${fDetails.encoder_software}` : 'No synthetic deepfake encoder tags found'}; Shannon entropy ${fDetails.entropy ?? 'N/A'}/8.0.`);
+            }
+
+            if (rawIndicators.length > 0) {
+                const names = rawIndicators.map(i => (typeof i === 'string' ? i : `${i.name} (${i.severity || 'INFO'})`)).slice(0, 4).join(', ');
+                items.push(`Indicators Found (${rawIndicators.length}): ${names}.`);
+            } else {
+                items.push('Suspicious Indicators: 0 malicious indicators, phishing lures, or tampering markers found.');
+            }
+
+            items.forEach(txt => {
+                const li = document.createElement('li');
+                li.textContent = txt;
+                detailedListEl.appendChild(li);
+            });
+        }
+
+        if (positiveListEl) {
+            positiveListEl.innerHTML = '';
+            const passedChecks = Array.isArray(expRiskPreview.checks_passed) ? expRiskPreview.checks_passed : [];
+            if (positiveTitleEl) {
+                positiveTitleEl.textContent = isThreat
+                    ? 'Verified Clean Checks (Unaffected Vectors)'
+                    : 'Positive Safety Findings (Verified Checks)';
+            }
+            if (passedChecks.length > 0) {
+                passedChecks.forEach(c => {
+                    const li = document.createElement('li');
+                    li.textContent = c;
+                    positiveListEl.appendChild(li);
+                });
+            } else {
+                const li = document.createElement('li');
+                li.textContent = 'No clean baseline checks passed without warnings.';
+                positiveListEl.appendChild(li);
+            }
+        }
 
         // Show scanned image preview for image modality (using exact uploaded file)
         const imgPreview = document.getElementById('result-image-preview');

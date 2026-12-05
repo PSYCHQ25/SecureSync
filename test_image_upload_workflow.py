@@ -197,6 +197,10 @@ class TestImageUploadWorkflow(unittest.TestCase):
         self.assertIn('id="error-state"', html_content)
         self.assertIn('id="result-image-preview"', html_content)
         self.assertIn('id="result-image-thumb"', html_content)
+        self.assertIn('id="simple-category-pill"', html_content)
+        self.assertIn('id="simple-hero-conclusion"', html_content)
+        self.assertIn('id="detailed-analysis-list"', html_content)
+        self.assertIn('id="positive-findings-list"', html_content)
         self.assertIn("showResultError(", js_content)
         self.assertIn("renderResult(data.analysis, uploadedFile)", js_content)
         self.assertIn("resume_document", js_content)
@@ -358,6 +362,29 @@ class TestImageUploadWorkflow(unittest.TestCase):
         ana_pay = r_pay.get_json()["analysis"]
         self.assertEqual(ana_pay["image_content_type"], "payment_receipt")
         self.assertTrue(ana_pay["payment_receipt_assessment"]["is_payment_receipt"])
+
+    def test_09_positive_safety_findings_for_safe_text_and_resume(self):
+        """Safe text and safe resume scans must include truthful Positive Safety Findings."""
+        from explainable_risk import evaluate_explainable_risk
+        from predict import analyze_message
+
+        safe_txt = analyze_message("Hey, are we still meeting for lunch at 12:30 today?")
+        exp_txt = evaluate_explainable_risk(safe_txt)
+        joined_txt = " ".join(exp_txt["checks_passed"]).lower()
+        self.assertIn("no phishing", joined_txt)
+        self.assertIn("no sensitive credential", joined_txt)
+        self.assertIn("no suspicious urls", joined_txt)
+        self.assertIn("no unusual urgency", joined_txt)
+
+        resume_bytes = self._make_png(
+            800, 1000, (255, 255, 255),
+            text_lines=["RESUME", "Education: B.Tech", "Skills: Python"],
+        )
+        res_img = self.detector.analyze(resume_bytes, filename="my_resume.png")
+        exp_img = evaluate_explainable_risk(res_img)
+        joined_img = " ".join(exp_img["checks_passed"]).lower()
+        self.assertIn("steganography", joined_img)
+        self.assertIn("no suspicious embedded urls", joined_img)
 
 
 if __name__ == "__main__":

@@ -318,11 +318,15 @@ def evaluate_explainable_risk(scan_data: Dict[str, Any]) -> Dict[str, Any]:
     # 2. Modality-Specific Checks (Passed, Flagged, Not Performed)
     if modality == 'image':
         if not tech.get('trailing_data_detected', False):
-            checks_passed.append("End-of-File (EOF) marker verified; zero trailing bytes detected")
+            checks_passed.append("No hidden trailing payload (steganography) detected beyond EOF marker")
         if tech.get('entropy', 0) <= 7.97:
-            checks_passed.append("Shannon information entropy within standard photographic range")
-        if not any(i.get('severity') in ('CRITICAL', 'HIGH') and 'Quishing' in i.get('name', '') for i in raw_indicators):
-            checks_passed.append("No deceptive Quishing links or brand spoofing targets detected")
+            checks_passed.append("Shannon information entropy within standard range")
+        if tech.get('embedded_urls_found', 0) == 0:
+            checks_passed.append("No suspicious embedded URLs identified")
+        if tech.get('qr_engine', 'none') != 'none' and not any(i.get('severity') in ('CRITICAL', 'HIGH') and 'Quishing' in i.get('name', '') for i in raw_indicators):
+            checks_passed.append("No deceptive QR / Quishing links or brand spoofing targets detected")
+        if not (tech.get('ai_image_analysis') or {}).get('is_manipulated', False):
+            checks_passed.append("No localized pixel splicing or manipulation anomalies detected")
         if not tech.get('pil_error'):
             checks_passed.append("Standard container format verified; safe decompression threshold satisfied")
         if tech.get('metadata_schemas_count', 0) > 0:
@@ -348,7 +352,8 @@ def evaluate_explainable_risk(scan_data: Dict[str, Any]) -> Dict[str, Any]:
         if not tech.get('synthetic_voice_detected', False):
             checks_passed.append("Acoustic spectral roll-off verified within expected organic limits")
             checks_passed.append("Zero Crossing Rate (ZCR) waveform variance conforms to natural speech")
-        checks_passed.append("RIFF/WAVE PCM container structure and audio sampling rate validated")
+        fmt_label = tech.get('format') or 'Audio'
+        checks_passed.append(f"{fmt_label} container structure and sampling rate validated")
 
         checks_not_performed = [
             "Automated Speech-to-Text (ASR) semantic transcription",
@@ -367,11 +372,21 @@ def evaluate_explainable_risk(scan_data: Dict[str, Any]) -> Dict[str, Any]:
 
     else:  # text
         checks_passed.append("Payload UTF-8 text encoding and character boundary verified")
-        checks_passed.append("Zero executable binary shellcode detected in message string")
-        if not explained_indicators:
-            checks_passed.append("10-category heuristic smishing pattern check passed with zero matches")
-            checks_passed.append("Machine learning TF-IDF classification returned clean confidence")
-            checks_passed.append("Zero-trust link quarantine verified no suspicious TLDs or brand spoofing")
+        ind_text = " ".join(
+            f"{i.get('name', '')} {i.get('tag', '')} {i.get('explanation', '')}".lower()
+            for i in raw_indicators if isinstance(i, dict)
+        )
+        links_list = scan_data.get('links') or scan_data.get('inspected_links') or []
+        if not any(k in ind_text for k in ('phish', 'smish', 'scam', 'lure')):
+            checks_passed.append("No phishing or scam indicators detected")
+        if not any(k in ind_text for k in ('credential', 'otp', 'password', 'pin', 'cvv', 'login')):
+            checks_passed.append("No sensitive credential or OTP requests detected")
+        if not links_list or not any(l.get('is_malicious') or l.get('is_shortener') or l.get('brand_spoofing') or l.get('has_suspicious_tld') for l in links_list if isinstance(l, dict)):
+            checks_passed.append("No suspicious URLs identified")
+        if not any(k in ind_text for k in ('urgency', 'threat', 'intimidat', 'impersonat', 'arrest', 'suspend')):
+            checks_passed.append("No unusual urgency, impersonation, or threatening language detected")
+        if not is_threat and risk_level == 'LOW':
+            checks_passed.append("Normal communication patterns identified by TF-IDF & heuristic models")
         
         checks_not_performed = [
             "Live external HTTP/DNS crawling of quarantined links (SSRF defense)",
