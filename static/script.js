@@ -310,15 +310,151 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Text / Document (.txt, .csv, .pdf) Pre-Scan Preview & Upload
+    const textFileInput = document.getElementById('text-file-input');
+    const btnUploadTextFile = document.getElementById('btn-upload-text-file');
+    const textFilePreviewBox = document.getElementById('text-file-preview-box');
+    const textFilePreviewName = document.getElementById('text-file-preview-name');
+    const textFilePreviewSize = document.getElementById('text-file-preview-size');
+    const textFilePreviewSnippet = document.getElementById('text-file-preview-snippet');
+    const pdfPreviewFrame = document.getElementById('pdf-preview-frame');
+    const btnReplaceTextFile = document.getElementById('btn-replace-text-file');
+    const btnRemoveTextFile = document.getElementById('btn-remove-text-file');
+    let currentSelectedTextDoc = null;
+
+    function revokeMediaBlobUrl(el) {
+        if (!el) return;
+        const src = el.getAttribute('src') || el.src || '';
+        if (src.startsWith('blob:')) {
+            URL.revokeObjectURL(src);
+        }
+        el.removeAttribute('src');
+        if (typeof el.load === 'function') {
+            try { el.load(); } catch (_) {}
+        }
+    }
+
+    function hasAllowedExtension(filename, allowedExts) {
+        const lower = (filename || '').toLowerCase();
+        return allowedExts.some(ext => lower.endsWith(ext));
+    }
+
+    function clearTextFileSelection() {
+        currentSelectedTextDoc = null;
+        if (textFileInput) textFileInput.value = '';
+        if (textFilePreviewBox) textFilePreviewBox.classList.remove('active');
+        if (textFilePreviewSnippet) {
+            textFilePreviewSnippet.textContent = '';
+            textFilePreviewSnippet.classList.add('hidden');
+        }
+        if (pdfPreviewFrame) {
+            revokeMediaBlobUrl(pdfPreviewFrame);
+            pdfPreviewFrame.classList.add('hidden');
+        }
+    }
+
+    function handleTextDocumentFile(file) {
+        if (!file) return;
+        const allowed = ['.txt', '.csv', '.pdf'];
+        if (!hasAllowedExtension(file.name, allowed)) {
+            showScanError(`Unsupported document format. Allowed formats: ${allowed.join(', ')}`, 'validation');
+            if (textFileInput) textFileInput.value = '';
+            return;
+        }
+        if (file.size > MAX_FILE_SIZE_BYTES) {
+            showScanError(`Document exceeds maximum permitted size of 100 MB (${formatBytes(file.size)}).`, 'validation');
+            if (textFileInput) textFileInput.value = '';
+            return;
+        }
+        clearTextFileSelection();
+        currentSelectedTextDoc = file;
+        resetResultState();
+        if (textFilePreviewName) textFilePreviewName.textContent = file.name;
+        if (textFilePreviewSize) textFilePreviewSize.textContent = formatBytes(file.size);
+        if (textFilePreviewBox) textFilePreviewBox.classList.add('active');
+
+        if (file.name.toLowerCase().endsWith('.pdf')) {
+            if (pdfPreviewFrame) {
+                const pdfUrl = URL.createObjectURL(file);
+                pdfPreviewFrame.src = pdfUrl;
+                pdfPreviewFrame.classList.remove('hidden');
+            }
+        } else {
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const content = String(ev.target?.result || '');
+                const previewText = content.length > 4000 ? `${content.slice(0, 4000)}\n... (truncated preview)` : content;
+                if (textFilePreviewSnippet) {
+                    textFilePreviewSnippet.textContent = previewText || '(Empty text file)';
+                    textFilePreviewSnippet.classList.remove('hidden');
+                }
+                if (messageInput && file.name.toLowerCase().endsWith('.txt')) {
+                    messageInput.value = content.slice(0, 8000);
+                    updateCounters();
+                }
+            };
+            reader.readAsText(file.slice(0, 128 * 1024));
+        }
+    }
+
+    if (btnUploadTextFile && textFileInput) {
+        btnUploadTextFile.addEventListener('click', () => {
+            textFileInput.value = '';
+            textFileInput.click();
+        });
+        textFileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) handleTextDocumentFile(e.target.files[0]);
+        });
+    }
+    if (btnReplaceTextFile && textFileInput) {
+        btnReplaceTextFile.addEventListener('click', () => {
+            textFileInput.value = '';
+            textFileInput.click();
+        });
+    }
+    if (btnRemoveTextFile) {
+        btnRemoveTextFile.addEventListener('click', () => {
+            clearTextFileSelection();
+            resetResultState();
+        });
+    }
+
     if (btnClear && messageInput) {
         btnClear.addEventListener('click', () => {
             messageInput.value = '';
+            clearTextFileSelection();
             updateCounters();
             resetResultState();
         });
     }
 
     async function scanTextMessage() {
+        if (currentSelectedTextDoc) {
+            try {
+                const res = await uploadFileWithProgress(
+                    '/api/scan-file',
+                    currentSelectedTextDoc,
+                    "Uploading document for threat inspection...",
+                    "Extracting text & analyzing document payload..."
+                );
+                const data = res.data;
+                if (data && data.status === 'success') {
+                    cachedHistoryItems = [];
+                    renderResult(data.analysis);
+                    if (data.updated_stats) updateStatsUI(data.updated_stats);
+                } else {
+                    const errCategory = res.status === 429 ? 'quota' : (res.status === 400 || res.status === 413 ? 'validation' : 'error');
+                    showScanError(data?.message || 'Document scan failed.', errCategory);
+                    setLoading(false);
+                }
+            } catch (err) {
+                console.error(err);
+                showScanError(err.message || 'Network error during document scan.', 'error');
+                setLoading(false);
+            }
+            return;
+        }
+
         const text = messageInput.value.trim();
         if (!text) {
             alert('Please paste or type an SMS, email, or message transcript to inspect.');
@@ -381,7 +517,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Audio setup
         if (audioDropzone && audioFileInput) {
-            audioDropzone.addEventListener('click', () => audioFileInput.click());
+            audioDropzone.addEventListener('click', () => {
+                audioFileInput.value = '';
+                audioFileInput.click();
+            });
             audioFileInput.addEventListener('change', (e) => {
                 if (e.target.files && e.target.files[0]) handleAudioFile(e.target.files[0]);
             });
@@ -390,7 +529,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Video setup
         if (videoDropzone && videoFileInput) {
-            videoDropzone.addEventListener('click', () => videoFileInput.click());
+            videoDropzone.addEventListener('click', () => {
+                videoFileInput.value = '';
+                videoFileInput.click();
+            });
             videoFileInput.addEventListener('change', (e) => {
                 if (e.target.files && e.target.files[0]) handleVideoFile(e.target.files[0]);
             });
@@ -500,6 +642,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Handle Image
     function handleImageFile(file) {
         if (!file) return;
+        const allowedImg = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'];
+        if (!hasAllowedExtension(file.name, allowedImg)) {
+            showScanError(`Unsupported image format. Allowed formats: ${allowedImg.join(', ')}`, 'validation');
+            if (imageFileInput) imageFileInput.value = '';
+            return;
+        }
         if (file.size > MAX_FILE_SIZE_BYTES) {
             showScanError(`Image file exceeds maximum permitted size of 100 MB (${formatBytes(file.size)}). Please choose a file up to 100 MB.`, 'validation');
             if (imageFileInput) imageFileInput.value = '';
@@ -509,10 +657,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Clear any previous scan result so stale data is never shown for a newly selected image
         resetResultState();
         if (imagePreviewBox && imagePreviewThumb && imagePreviewName && imagePreviewSize) {
-            if (imagePreviewThumb.src && imagePreviewThumb.src.startsWith('blob:')) {
-                URL.revokeObjectURL(imagePreviewThumb.src);
-                imagePreviewThumb.src = '';
-            }
+            revokeMediaBlobUrl(imagePreviewThumb);
             imagePreviewName.textContent = file.name;
             imagePreviewSize.textContent = formatBytes(file.size);
             const url = URL.createObjectURL(file);
@@ -522,19 +667,25 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btnScanImage) btnScanImage.disabled = false;
     }
 
-    if (btnClearImage) {
-        btnClearImage.addEventListener('click', () => {
-            currentSelectedImage = null;
-            if (imageFileInput) imageFileInput.value = '';
-            if (imagePreviewThumb && imagePreviewThumb.src && imagePreviewThumb.src.startsWith('blob:')) {
-                URL.revokeObjectURL(imagePreviewThumb.src);
-                imagePreviewThumb.src = '';
-            }
-            if (imagePreviewBox) imagePreviewBox.classList.remove('active');
-            if (btnScanImage) btnScanImage.disabled = true;
-            resetResultState();
+    function clearImageSelection() {
+        currentSelectedImage = null;
+        if (imageFileInput) imageFileInput.value = '';
+        if (imagePreviewThumb) revokeMediaBlobUrl(imagePreviewThumb);
+        if (imagePreviewBox) imagePreviewBox.classList.remove('active');
+        if (btnScanImage) btnScanImage.disabled = true;
+        resetResultState();
+    }
+
+    const btnReplaceImage = document.getElementById('btn-replace-image');
+    const btnRemoveImage = document.getElementById('btn-remove-image');
+    if (btnReplaceImage && imageFileInput) {
+        btnReplaceImage.addEventListener('click', () => {
+            imageFileInput.value = '';
+            imageFileInput.click();
         });
     }
+    if (btnRemoveImage) btnRemoveImage.addEventListener('click', clearImageSelection);
+    if (btnClearImage) btnClearImage.addEventListener('click', clearImageSelection);
 
     if (btnScanImage) {
         btnScanImage.addEventListener('click', async () => {
@@ -582,13 +733,21 @@ document.addEventListener('DOMContentLoaded', () => {
     // Handle Audio
     function handleAudioFile(file) {
         if (!file) return;
+        const allowedAud = ['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac'];
+        if (!hasAllowedExtension(file.name, allowedAud)) {
+            showScanError(`Unsupported audio format. Allowed formats: ${allowedAud.join(', ')}`, 'validation');
+            if (audioFileInput) audioFileInput.value = '';
+            return;
+        }
         if (file.size > MAX_FILE_SIZE_BYTES) {
             showScanError(`Audio file exceeds maximum permitted size of 100 MB (${formatBytes(file.size)}). Please choose a file up to 100 MB.`, 'validation');
             if (audioFileInput) audioFileInput.value = '';
             return;
         }
         currentSelectedAudio = file;
+        resetResultState();
         if (audioPreviewBox && audioPreviewPlayer && audioPreviewName && audioPreviewSize) {
+            revokeMediaBlobUrl(audioPreviewPlayer);
             audioPreviewName.textContent = file.name;
             audioPreviewSize.textContent = formatBytes(file.size);
             const url = URL.createObjectURL(file);
@@ -598,15 +757,25 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btnScanAudio) btnScanAudio.disabled = false;
     }
 
-    if (btnClearAudio) {
-        btnClearAudio.addEventListener('click', () => {
-            currentSelectedAudio = null;
-            if (audioFileInput) audioFileInput.value = '';
-            if (audioPreviewBox) audioPreviewBox.classList.remove('active');
-            if (btnScanAudio) btnScanAudio.disabled = true;
-            resetResultState();
+    function clearAudioSelection() {
+        currentSelectedAudio = null;
+        if (audioFileInput) audioFileInput.value = '';
+        if (audioPreviewPlayer) revokeMediaBlobUrl(audioPreviewPlayer);
+        if (audioPreviewBox) audioPreviewBox.classList.remove('active');
+        if (btnScanAudio) btnScanAudio.disabled = true;
+        resetResultState();
+    }
+
+    const btnReplaceAudio = document.getElementById('btn-replace-audio');
+    const btnRemoveAudio = document.getElementById('btn-remove-audio');
+    if (btnReplaceAudio && audioFileInput) {
+        btnReplaceAudio.addEventListener('click', () => {
+            audioFileInput.value = '';
+            audioFileInput.click();
         });
     }
+    if (btnRemoveAudio) btnRemoveAudio.addEventListener('click', clearAudioSelection);
+    if (btnClearAudio) btnClearAudio.addEventListener('click', clearAudioSelection);
 
     if (btnScanAudio) {
         btnScanAudio.addEventListener('click', async () => {
@@ -643,31 +812,64 @@ document.addEventListener('DOMContentLoaded', () => {
     // Handle Video
     function handleVideoFile(file) {
         if (!file) return;
+        const allowedVid = ['.mp4', '.webm', '.mkv', '.mov', '.avi'];
+        if (!hasAllowedExtension(file.name, allowedVid)) {
+            showScanError(`Unsupported video format. Allowed formats: ${allowedVid.join(', ')}`, 'validation');
+            if (videoFileInput) videoFileInput.value = '';
+            return;
+        }
         if (file.size > MAX_FILE_SIZE_BYTES) {
             showScanError(`Video file exceeds maximum permitted size of 100 MB (${formatBytes(file.size)}). Please choose a file up to 100 MB.`, 'validation');
             if (videoFileInput) videoFileInput.value = '';
             return;
         }
         currentSelectedVideo = file;
+        resetResultState();
         if (videoPreviewBox && videoPreviewPlayer && videoPreviewName && videoPreviewSize) {
+            revokeMediaBlobUrl(videoPreviewPlayer);
+            videoPreviewPlayer.removeAttribute('poster');
             videoPreviewName.textContent = file.name;
             videoPreviewSize.textContent = formatBytes(file.size);
             const url = URL.createObjectURL(file);
             videoPreviewPlayer.src = url;
+            videoPreviewPlayer.onloadeddata = () => {
+                try {
+                    if (videoPreviewPlayer.videoWidth > 0 && videoPreviewPlayer.videoHeight > 0) {
+                        const c = document.createElement('canvas');
+                        c.width = Math.min(320, videoPreviewPlayer.videoWidth);
+                        c.height = Math.round((c.width / videoPreviewPlayer.videoWidth) * videoPreviewPlayer.videoHeight);
+                        c.getContext('2d').drawImage(videoPreviewPlayer, 0, 0, c.width, c.height);
+                        videoPreviewPlayer.poster = c.toDataURL('image/jpeg', 0.75);
+                    }
+                } catch (_) {}
+            };
             videoPreviewBox.classList.add('active');
         }
         if (btnScanVideo) btnScanVideo.disabled = false;
     }
 
-    if (btnClearVideo) {
-        btnClearVideo.addEventListener('click', () => {
-            currentSelectedVideo = null;
-            if (videoFileInput) videoFileInput.value = '';
-            if (videoPreviewBox) videoPreviewBox.classList.remove('active');
-            if (btnScanVideo) btnScanVideo.disabled = true;
-            resetResultState();
+    function clearVideoSelection() {
+        currentSelectedVideo = null;
+        if (videoFileInput) videoFileInput.value = '';
+        if (videoPreviewPlayer) {
+            revokeMediaBlobUrl(videoPreviewPlayer);
+            videoPreviewPlayer.removeAttribute('poster');
+        }
+        if (videoPreviewBox) videoPreviewBox.classList.remove('active');
+        if (btnScanVideo) btnScanVideo.disabled = true;
+        resetResultState();
+    }
+
+    const btnReplaceVideo = document.getElementById('btn-replace-video');
+    const btnRemoveVideo = document.getElementById('btn-remove-video');
+    if (btnReplaceVideo && videoFileInput) {
+        btnReplaceVideo.addEventListener('click', () => {
+            videoFileInput.value = '';
+            videoFileInput.click();
         });
     }
+    if (btnRemoveVideo) btnRemoveVideo.addEventListener('click', clearVideoSelection);
+    if (btnClearVideo) btnClearVideo.addEventListener('click', clearVideoSelection);
 
     if (btnScanVideo) {
         btnScanVideo.addEventListener('click', async () => {

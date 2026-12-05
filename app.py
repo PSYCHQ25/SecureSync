@@ -2172,6 +2172,8 @@ def add_security_headers(response):
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob: https:; "
         "media-src 'self' blob: data:; "
+        "frame-src 'self' blob:; "
+        "object-src 'self' blob:; "
         "connect-src 'self';"
     )
     if request.path.startswith('/static/'):

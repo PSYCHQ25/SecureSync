@@ -425,6 +425,43 @@ class TestImageUploadWorkflow(unittest.TestCase):
         for phrase in banned_phrases:
             self.assertNotIn(phrase, serialized)
 
+    def test_11_pre_scan_file_previews_replace_remove_and_csp_blob_support(self):
+        """Verify pre-scan preview controls for Image, Video, Audio, Text, and PDF + blob URL cleanup."""
+        with open("templates/dashboard.html", "r", encoding="utf-8") as f:
+            html_content = f.read()
+        with open("static/script.js", "r", encoding="utf-8") as f:
+            js_content = f.read()
+
+        for elem_id in (
+            "image-preview-box", "image-preview-thumb", "btn-replace-image", "btn-remove-image",
+            "audio-preview-box", "audio-preview-player", "btn-replace-audio", "btn-remove-audio",
+            "video-preview-box", "video-preview-player", "btn-replace-video", "btn-remove-video",
+            "text-file-preview-box", "text-file-preview-snippet", "pdf-preview-frame",
+            "btn-upload-text-file", "btn-replace-text-file", "btn-remove-text-file",
+        ):
+            self.assertIn(f'id="{elem_id}"', html_content, f"Missing preview element {elem_id}")
+
+        self.assertIn("revokeMediaBlobUrl(", js_content)
+        self.assertIn("URL.revokeObjectURL(", js_content)
+        self.assertIn("hasAllowedExtension(", js_content)
+
+        # Verify CSP permits blob: for frame-src and object-src (for PDF preview)
+        client = self._get_auth_client()
+        resp = client.get("/login")
+        csp = resp.headers.get("Content-Security-Policy", "")
+        self.assertIn("frame-src", csp)
+        self.assertIn("blob:", csp.split("frame-src")[1].split(";")[0])
+
+        # Verify /api/scan-file still works for .txt document uploads
+        txt_resp = client.post(
+            "/api/scan-file",
+            data={"file": (io.BytesIO(b"Team meeting scheduled at 3 PM tomorrow."), "notes.txt")},
+            content_type="multipart/form-data",
+            headers={"X-CSRF-Token": "test-workflow-csrf-token"},
+        )
+        self.assertEqual(txt_resp.status_code, 200, txt_resp.get_data(as_text=True))
+        self.assertEqual(txt_resp.get_json()["status"], "success")
+
 
 if __name__ == "__main__":
     unittest.main()

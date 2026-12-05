@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>SecureSync – Multi Detection System | Threat Intelligence Console</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=5.1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=5.2">
     <script src="{{ url_for('static', filename='theme.js') }}?v=5.0"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -257,7 +257,26 @@
                             <div class="text-counts">
                                 <span id="char-count">0</span> characters | <span id="word-count">0</span> words
                             </div>
-                            <button type="button" class="btn-text" id="btn-paste">Paste Clipboard</button>
+                            <div style="display: flex; align-items: center; gap: 10px;">
+                                <input type="file" id="text-file-input" accept=".txt,.csv,.pdf" style="display:none;">
+                                <button type="button" class="btn-text" id="btn-upload-text-file">Upload .TXT / .CSV / .PDF</button>
+                                <button type="button" class="btn-text" id="btn-paste">Paste Clipboard</button>
+                            </div>
+                        </div>
+
+                        <div class="media-preview-container" id="text-file-preview-box" style="flex-direction: column; align-items: stretch;">
+                            <div class="media-preview-content">
+                                <div class="media-info-text">
+                                    <div class="media-info-name" id="text-file-preview-name">document.txt</div>
+                                    <div class="media-info-size" id="text-file-preview-size">0 KB</div>
+                                </div>
+                                <div class="preview-actions-bar">
+                                    <button type="button" class="btn-preview-action" id="btn-replace-text-file">Replace</button>
+                                    <button type="button" class="btn-preview-action btn-preview-remove" id="btn-remove-text-file" title="Remove file">&times; Remove</button>
+                                </div>
+                            </div>
+                            <pre class="text-file-preview-snippet hidden" id="text-file-preview-snippet"></pre>
+                            <iframe class="pdf-preview-frame hidden" id="pdf-preview-frame" title="PDF preview"></iframe>
                         </div>
                     </div>
 
@@ -315,6 +334,10 @@
                                 <div class="media-info-name" id="image-preview-name">image.png</div>
                                 <div class="media-info-size" id="image-preview-size">0 KB</div>
                             </div>
+                            <div class="preview-actions-bar">
+                                <button type="button" class="btn-preview-action" id="btn-replace-image">Replace</button>
+                                <button type="button" class="btn-preview-action btn-preview-remove" id="btn-remove-image" title="Remove image">&times; Remove</button>
+                            </div>
                         </div>
                     </div>
 
@@ -365,10 +388,14 @@
 
                     <div class="media-preview-container" id="audio-preview-box">
                         <div class="media-preview-content">
-                            <audio id="audio-preview-player" class="media-preview-audio" controls></audio>
+                            <audio id="audio-preview-player" class="media-preview-audio" controls preload="metadata"></audio>
                             <div class="media-info-text">
                                 <div class="media-info-name" id="audio-preview-name">recording.wav</div>
                                 <div class="media-info-size" id="audio-preview-size">0 KB</div>
+                            </div>
+                            <div class="preview-actions-bar">
+                                <button type="button" class="btn-preview-action" id="btn-replace-audio">Replace</button>
+                                <button type="button" class="btn-preview-action btn-preview-remove" id="btn-remove-audio" title="Remove audio">&times; Remove</button>
                             </div>
                         </div>
                     </div>
@@ -418,10 +445,14 @@
 
                     <div class="media-preview-container" id="video-preview-box">
                         <div class="media-preview-content">
-                            <video id="video-preview-player" class="media-preview-video" controls></video>
+                            <video id="video-preview-player" class="media-preview-video" controls preload="metadata" playsinline></video>
                             <div class="media-info-text">
                                 <div class="media-info-name" id="video-preview-name">video.mp4</div>
                                 <div class="media-info-size" id="video-preview-size">0 KB</div>
+                            </div>
+                            <div class="preview-actions-bar">
+                                <button type="button" class="btn-preview-action" id="btn-replace-video">Replace</button>
+                                <button type="button" class="btn-preview-action btn-preview-remove" id="btn-remove-video" title="Remove video">&times; Remove</button>
                             </div>
                         </div>
                     </div>
@@ -1052,6 +1083,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='script.js') }}?v=6.3"></script>
+    <script src="{{ url_for('static', filename='script.js') }}?v=6.4"></script>
 </body>
 </html>
