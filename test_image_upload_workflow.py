@@ -386,6 +386,45 @@ class TestImageUploadWorkflow(unittest.TestCase):
         self.assertIn("steganography", joined_img)
         self.assertIn("no suspicious embedded urls", joined_img)
 
+    def test_10_generic_payment_verification_notice_permanently_removed(self):
+        """Ensure the generic Payment Verification Notice string is completely absent across app files and scan results."""
+        banned_phrases = [
+            "Payment Verification Notice",
+            "This image appears to show a successful payment, but SecureSync cannot confirm whether money was actually transferred",
+        ]
+        files_to_check = [
+            "templates/dashboard.html",
+            "static/script.js",
+            "app.py",
+            "multimodal_detector.py",
+            "payment_receipt_analyzer.py",
+            "explainable_risk.py",
+            "report_generator.py",
+        ]
+        for path in files_to_check:
+            with open(path, "r", encoding="utf-8") as f:
+                content = f.read()
+            for phrase in banned_phrases:
+                self.assertNotIn(phrase, content, f"Found removed notice '{phrase}' in {path}")
+
+        # Verify genuine payment screenshot scan JSON also does not contain the removed message
+        pay_img = Image.new("RGB", (720, 1280), color=(255, 255, 255))
+        pay_draw = ImageDraw.Draw(pay_img)
+        pay_draw.rectangle([(0, 0), (720, 200)], fill=(0, 185, 245))
+        pay_draw.text((200, 260), "Payment Successful", fill=(0, 41, 112), font=self.font)
+        pay_draw.text((280, 330), "₹500", fill=(0, 0, 0), font=self.font_bold)
+        pay_draw.text((100, 450), "To: Sharma Store", fill=(30, 30, 30), font=self.font)
+        pay_draw.text((100, 500), "UPI ID: sharmastore@paytm", fill=(100, 100, 100), font=self.font)
+        pay_draw.text((100, 560), "UPI Ref No: 412389102938", fill=(100, 100, 100), font=self.font)
+        pay_draw.text((100, 620), "Debited from: State Bank of India - 4321", fill=(100, 100, 100), font=self.font)
+        pay_buf = io.BytesIO()
+        pay_img.save(pay_buf, format="PNG")
+        res = self.detector.analyze(pay_buf.getvalue(), filename="upi_ok.png")
+        import json
+        serialized = json.dumps(res)
+        for phrase in banned_phrases:
+            self.assertNotIn(phrase, serialized)
+
 
 if __name__ == "__main__":
     unittest.main()

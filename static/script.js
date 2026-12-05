@@ -1037,7 +1037,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isPaymentFraud) {
                 whatFound = 'This appears to be an edited or fabricated payment receipt. Several visual details, fonts, or reference numbers look altered.';
             } else {
-                whatFound = 'We reviewed this payment screenshot. While no visual tampering was found, a screenshot alone cannot verify whether money actually moved.';
+                whatFound = 'We analyzed this payment receipt image and found no signs of visual tampering, reference forgery, or fake app templates.';
             }
         } else if (isThreat || simpleRiskLevel === 'High Risk') {
             const cat = (report.threat_category || 'security threat').toLowerCase();
@@ -1186,33 +1186,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (simpleScanIdEl) {
             simpleScanIdEl.textContent = report.scan_id || 'SCN-DONE';
-        }
-
-        // Update Payment Verification Notice
-        const simplePaymentCard = document.getElementById('simple-payment-card');
-        const simplePaymentText = document.getElementById('simple-payment-text');
-        const simplePaymentWarn = document.getElementById('simple-payment-warning');
-
-        if (simplePaymentCard) {
-            if (simple.isPayment) {
-                simplePaymentCard.classList.remove('hidden');
-                if (simplePaymentText) {
-                    simplePaymentText.textContent = "This image appears to show a successful payment, but SecureSync cannot confirm whether money was actually transferred.";
-                }
-                if (simplePaymentWarn) {
-                    if (simple.isPaymentFraud) {
-                        simplePaymentCard.classList.add('payment-fraud-alert');
-                        simplePaymentWarn.style.display = 'block';
-                        simplePaymentWarn.textContent = `⚠️ Warning: ${simple.fraudReason}`;
-                    } else {
-                        simplePaymentCard.classList.remove('payment-fraud-alert');
-                        simplePaymentWarn.style.display = 'none';
-                        simplePaymentWarn.textContent = '';
-                    }
-                }
-            } else {
-                simplePaymentCard.classList.add('hidden');
-            }
         }
 
         // Update Everyday 3-Question Cards
@@ -2444,17 +2417,6 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                     </div>
                 </div>
-
-                ${simpleHist.isPayment ? `
-                    <div class="simple-payment-card ${simpleHist.isPaymentFraud ? 'payment-fraud-alert' : ''}" style="margin-bottom: 14px;">
-                        <div class="simple-payment-icon">💳</div>
-                        <div class="simple-payment-body">
-                            <strong class="simple-payment-title">Payment Verification Notice:</strong>
-                            <p class="simple-payment-text">This image appears to show a successful payment, but SecureSync cannot confirm whether money was actually transferred.</p>
-                            ${simpleHist.isPaymentFraud ? `<p class="simple-payment-warning" style="display:block;">⚠️ Warning: ${escapeHTML(simpleHist.fraudReason)}</p>` : ''}
-                        </div>
-                    </div>
-                ` : ''}
 
                 <!-- Everyday 3-Card Summary -->
                 <div class="everyday-explanation-container" style="margin-bottom: 18px;">
